@@ -44,7 +44,7 @@ const FARBEN={essen:"Grün",lim:"Limette",abo:"Gelb",frei:"Orange",shop:"Koralle
 const SYMBOLE={besteck:"Besteck",korb:"Einkaufswagen",brot:"Brot",cafe:"Tasse",haus:"Haus",werkzeug:"Werkzeug",pflanze:"Pflanze",schild:"Schild",herz:"Herz",kind:"Kind",pfote:"Haustier",flug:"Reise",auto:"Auto",rad:"Fahrrad",ball:"Sport",kamera:"Kamera",musik:"Musik",buch:"Buch",tasche:"Tasche",geschenk:"Geschenk",handy:"Handy",schein:"Geld",tausch:"Tausch",stern:"Stern",glas:"Glas",bank:"Bank"};
 /* Gehalt trägt die Sparquoten, Offen die Prüfliste */
 const FEST=new Set(["Gehalt","Offen"]),SCHNELLMAX=7;
-const EINST0={auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
+const EINST0={fix:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
 const FORMAT="haushaltsbuch",VERSION=1;
 class Fehler extends Error{}
 const sum=l=>l.reduce((a,x)=>a+x,0),kopie=x=>JSON.parse(JSON.stringify(x));
@@ -136,6 +136,46 @@ const IRRTUM=[["Krankenversicherung",/zusatzvers|auslandssc/,"Krankenzusatz",fal
 const berichtige=(B,bs)=>bs.flatMap(x=>{const r=!x.hand&&IRRTUM.find(([u,re,z])=>x.u===u&&re.test(norm(x.t))&&B.U.has(z)&&!B.U.get(z).aus);return r?[[x,mitKat(B,x,r[2],r[3])]]:[]});
 /* Zu Prüfendes je Händler gebündelt, größte Bündel zuerst */
 function buendel(B,l){const r=[];for(const x of l){const h=haendler(x.t),f=fluss1(B,x),g=!x.hand&&!online(x.t)&&r.find(g=>g.f===f&&g.l[0].u===x.u&&!g.l[0].hand&&!online(g.l[0].t)&&gleicherHaendler(g.h,h));g?g.l.push(x):r.push({h,f,l:[x]})}return r.map(g=>g.l).sort((a,b)=>b.length-a.length)}
+/* Regelmäßige Zahlungen. Eigene Festlegungen stehen in einst.fix: {t: Buchungstext, f: Fluss, g: nur Beträge um g (null: alle), r: alle r Monate, 0 = nicht regelmäßig, b: eigener Betrag je Zahlung oder null}.
+   Alles Übrige erkennt die App selbst: gleicher Händler, ähnlicher Betrag, fast jeden Monat oder im festen Abstand von 3 oder 6 Monaten */
+const ALLTAG=new Set(["Lebensmittel & Getränke","Bäcker","Kantine","Drogerie","Haushaltsbedarf","Restaurant & Café","Tanken & Laden","Parken","Barauszahlung"]),RHYTHMEN=[1,3,6,12];
+const mz=m=>+m.slice(0,4)*12+ +m.slice(5,7)-1,mitte=l=>[...l].sort((a,b)=>a-b)[l.length>>1],nahe=(a,g,q=.15)=>Math.abs(a-g)<=q*g;
+const regelGilt=(r,h,f,b)=>r.f===f&&gleicherHaendler(haendler(r.t),h)&&(r.g==null||nahe(b,r.g,online(r.t)?.02:.15));
+/* Einnahme mit Zufluss oder Ausgabe/Sparen mit Abfluss; Erstattungen und ungeklärte Eingänge sind nie regelmäßig */
+const festbar=(B,x)=>!ungeklaert(x)&&mein(x)!==0&&fluss1(B,x)===(unter(B,x.u).art==="ein"?1:-1);
+const jeMonat=l=>{const m=new Map();for(const x of l)m.set(mz(x.d),(m.get(mz(x.d))||0)+Math.abs(mein(x)));return[...m].sort((a,b)=>a[0]-b[0])};
+function abstand(l){const m=jeMonat(l).map(x=>x[0]);if(m.length<3||l.length>1.25*m.length)return 0;const v=l.map(x=>Math.abs(mein(x)));if(Math.max(...v)>1.6*Math.min(...v))return 0;
+ if(m.length>=.8*(m.at(-1)-m[0]+1))return 1;const d=m[1]-m[0];return(d===3||d===6)&&m.every((x,i)=>!i||x-m[i-1]===d)?d:0}
+function feste(B,bs,einst,heute){const jetzt=mz(heute),r=[],offen=[],regeln=[...(einst.fix||[])].sort((a,b)=>(a.g==null)-(b.g==null)),je=new Map();
+ const neu=bs.reduce((a,x)=>!x.hand&&x.d>a?x.d:a,""),ref=neu?Math.min(jetzt,mz(neu)):jetzt;
+ const dazu=(l,n,o={})=>{l=[...l].sort((a,b)=>a.d<b.d?-1:1);const x=l.at(-1),alle=jeMonat(l),vor=alle.filter(([m])=>m<jetzt),m=(vor.length?vor:alle).slice(-3).map(y=>y[1]),a=m.at(-1),b=m.at(-2);
+  const typ=o.regel?.b??(n>1?Math.abs(mein(x)):b&&Math.abs(a-b)<=.01*a?a:mitte(m)),tol=o.regel||x.u==="Gehalt"?Math.max(n,3):n;
+  r.push({x,l,f:fluss1(B,x),r:n,typ,mehrfach:l.length>1.25*alle.length,g:null,regel:null,aktiv:mz(x.d)>=ref-tol,...o})};
+ for(const x of bs){if(!festbar(B,x))continue;const h=haendler(x.t),f=fluss1(B,x),v=regeln.find(y=>regelGilt(y,h,f,Math.abs(mein(x))));
+  if(v){if(v.r)je.has(v)?je.get(v).push(x):je.set(v,[x]);continue}
+  if(x.u!=="Gehalt"&&(x.hand||online(x.t)))continue;const g=offen.find(g=>g.f===f&&g.geh===(x.u==="Gehalt")&&gleicherHaendler(g.h,h));g?g.l.push(x):offen.push({h,f,geh:x.u==="Gehalt",l:[x]})}
+ for(const[v,l]of je)dazu(l,v.r,{regel:v,g:v.g});
+ const vielleicht=[];
+ for(const{l,geh}of offen){if(geh){dazu(l,1);continue}if(ALLTAG.has(l.at(-1).u))continue;
+  const n=abstand(l);if(n){dazu(l,n);continue}
+  let rest=l,fund=false;for(;;){let best=null;for(const g of new Set(rest.map(x=>Math.abs(mein(x))))){const t=rest.filter(x=>nahe(Math.abs(mein(x)),g)),n=abstand(t);if(n&&(!best||t.length>best.t.length))best={t,n,g}}
+   if(!best)break;fund=true;dazu(best.t,best.n,{g:best.g});rest=rest.filter(x=>!best.t.includes(x))}
+  /* oft, aber mit wechselndem Betrag: nur als Vorschlag */
+  const nah=l.filter(x=>mz(x.d)>ref-6),k=jeMonat(nah).length;if(!fund&&k>=4&&nah.length<=1.3*k)vielleicht.push([...l].sort((a,b)=>a.d<b.d?-1:1).at(-1))}
+ return{l:r.sort((a,b)=>b.typ/b.r-a.typ/a.r),ids:new Set(r.flatMap(e=>e.l.map(x=>x.id))),vielleicht}}
+/* Ein Monat: regelmäßige Einnahmen minus regelmäßige Ausgaben = frei verfügbar. Im laufenden Monat zählt noch Ausstehendes mit dem üblichen Betrag (offen).
+   Was nur alle paar Monate kommt, zählt jeden Monat anteilig. flex: übrige Ausgaben und Gespartes, extra: einmalige Einnahmen */
+function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat={};let flex=0,extra=0;
+ for(const e of F.l){const da=e.l.filter(x=>mz(x.d)===z),s=sum(da.map(x=>Math.abs(mein(x))));let w=0,offen=false;
+  if(e.r>1){if(lauf?e.aktiv:e.l.some(x=>Math.abs(mz(x.d)-z)<e.r))w=e.typ/e.r}
+  else if(!lauf)w=s;else if(da.length)w=e.mehrfach&&e.aktiv?Math.max(s,e.typ):s;else if(e.aktiv){w=e.typ;offen=true}
+  if(w)(e.f>0?ein:aus).push({e,w:Math.round(w),offen})}
+ for(const x of imZeitraum(bs,m)){if(F.ids.has(x.id)||ungeklaert(x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
+ const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
+ return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
+/* Festlegung für die Zahlungen wie x; ersetzt frühere, die dasselbe meinen. r=null: wieder selbst erkennen */
+function legeFest(B,einst,x,{r,g=null,b=null}){const e=ganz(einst),h=haendler(x.t),f=fluss1(B,x),w=Math.abs(mein(x));e.fix=e.fix.filter(y=>!(regelGilt(y,h,f,w)||g==null&&y.f===f&&gleicherHaendler(haendler(y.t),h)));if(r!=null)e.fix.push({t:x.t,f,g,r,b});return e}
+const fixOk=l=>Array.isArray(l)&&l.every(y=>y&&typeof y.t==="string"&&(y.f===1||y.f===-1)&&(y.r===0||RHYTHMEN.includes(y.r))&&[y.g,y.b].every(v=>v==null||Number.isSafeInteger(v)&&v>0));
 /* Tags: freie Stichworte, z. B. für eine Reise */
 const tags=l=>{const r=[];for(const x of Array.isArray(l)?l:[]){const t=sauber(typeof x==="string"?x:"").replace(/^#+\s*/,"").slice(0,30).trim();if(t&&!r.some(y=>y.toLowerCase()===t.toLowerCase()))r.push(t)}return r.slice(0,8)};
 /* je Tag: Anzahl, Ausgaben, Zeitraum und Aufteilung; neueste zuerst */
@@ -219,7 +259,7 @@ function lies(text){
  if(j?.format!==FORMAT||!Array.isArray(j.buchungen))throw new Fehler("Das ist keine Sicherungsdatei dieser App.");
  if(j.version!==VERSION)throw new Fehler("Diese Datei stammt aus einer anderen Version der App.");
  const e={...kopie(EINST0),stufe:1,...(j.einst||{})},ob=x=>x&&typeof x==="object"&&!Array.isArray(x),txt=l=>Array.isArray(l)&&l.every(x=>typeof x==="string");
- if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
+ if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
  const H=hebe(e,j.buchungen.map(buchung)),B=baum(H.einst),bs=H.buchungen,ids=new Set(bs.map(x=>x.id));
  if(ids.size!==bs.length)throw new Fehler("Die Datei enthält doppelte Kennungen.");
  const x=bs.find(x=>!B.U.has(x.u));if(x)throw new Fehler(`Unbekannte Kategorie in der Datei: ${x.u}`);
@@ -234,7 +274,7 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  if(leer)for(const f of["ort","folge","aussehen","schnell","namen","aus"])e[f]=kopie(neu[f]);
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
- for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,ungeklaert,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+ for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];e.auszug={...neu.auszug,...e.auszug};return e}
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
