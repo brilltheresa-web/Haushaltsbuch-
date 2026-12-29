@@ -188,9 +188,15 @@ const standAm=(l,s,d)=>!s?null:d>=s.d?s.b+sum(l.filter(y=>y.d>s.d&&y.d<=d).map(y
 function setzeStand(einst,k,d,b){const e=ganz(einst),a=e.kontostand?.k===k?e.kontostand:null,[n,v]=[{d,b},a&&{d:a.d,b:a.b},a?.vor].filter((x,i)=>x&&(!i||x.d!==d)).sort((x,y)=>x.d<y.d?1:-1);e.kontostand={k,d:n.d,b:n.b,vor:v||null};return e}
 /* So viel liegt der letzte Eintrag über dem, was die App vom Eintrag davor weitergerechnet hätte */
 const abweichung=(l,s)=>s?.vor?s.b-standAm(l,s.vor,s.d):0;
+/* Woraus der Kontostand besteht: gehalt (zählt für diesen Monat, meist Ende des Vormonats gezahlt) + andere Eingänge − ausgaben − gespart = rest, rest + uebertrag = summe.
+   Dazu folge, das Gehalt für den nächsten Monat, ergibt den Stand. Die summe ist der uebertrag des Folgemonats */
+function teile(B,l,m,anfang){const spar=y=>!!y.x&&unter(B,y.x.u).art==="spar",g=y=>y.x?.u==="Gehalt"?monatVon(y.x):"",im=l.filter(y=>y.d.startsWith(m)),s=f=>sum(im.filter(y=>!g(y)&&!spar(y)&&f(y.b)).map(y=>y.b)),gs=f=>sum(l.filter(f).map(y=>y.b)),
+  gehalt=gs(y=>g(y)===m),andere=s(b=>b>0),ausgaben=-s(b=>b<0),gespart=0-sum(im.filter(spar).map(y=>y.b)),rest=gehalt+andere-ausgaben-gespart,uebertrag=anfang-gs(y=>g(y)===m&&!y.d.startsWith(m));
+ return{gehalt,andere,ausgaben,gespart,rest,uebertrag,summe:rest+uebertrag,folge:gs(y=>g(y)>m&&y.d.startsWith(m))}}
 /* Ein Monat auf dem Konto. frei (nur laufender Monat): Kontostand ohne ausstehende regelmäßige Zahlungen und ohne Gehalt, das für den Folgemonat zählt */
 function kontomonat(B,bs,einst,F,m,heute){const k=kontoName(einst,bs);if(!k)return null;const l=bewegungen(B,bs,einst,k),s=einst.kontostand,im=l.filter(y=>y.d.startsWith(m)),ein=sum(im.filter(y=>y.b>0).map(y=>y.b)),aus=-sum(im.filter(y=>y.b<0).map(y=>y.b)),
   stand=standAm(l,s,m+"-31"),lauf=m===heute.slice(0,7),r={k,l:im,ein,aus,diff:ein-aus,stand,anfang:stand===null?null:stand-ein+aus,abw:abweichung(l,s),bis:l.reduce((a,y)=>y.d>a?y.d:a,"")};
+ if(stand!==null)r.teile=teile(B,l,m,r.anfang);
  if(!lauf||stand===null)return r;
  const f=frei(B,bs,F,m,heute),offen=sum(f.aus.filter(p=>p.e.r===1).map(p=>Math.max(0,p.w-sum(p.e.l.filter(x=>monatVon(x)===m).map(x=>Math.abs(mein(x))))))),
   gehalt=sum(im.filter(y=>y.x?.u==="Gehalt"&&monatVon(y.x)>m).map(y=>y.b));
