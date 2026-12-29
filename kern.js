@@ -46,7 +46,7 @@ const FARBEN={essen:"Grün",lim:"Limette",abo:"Gelb",frei:"Orange",shop:"Koralle
 const SYMBOLE={besteck:"Besteck",korb:"Einkaufswagen",brot:"Brot",cafe:"Tasse",haus:"Haus",werkzeug:"Werkzeug",pflanze:"Pflanze",schild:"Schild",herz:"Herz",kind:"Kind",pfote:"Haustier",flug:"Reise",auto:"Auto",rad:"Fahrrad",ball:"Sport",kamera:"Kamera",musik:"Musik",buch:"Buch",tasche:"Tasche",geschenk:"Geschenk",handy:"Handy",schein:"Geld",tausch:"Tausch",stern:"Stern",glas:"Glas",bank:"Bank"};
 /* Gehalt trägt die Sparquoten, Offen die Prüfliste */
 const FEST=new Set(["Gehalt","Offen"]),SCHNELLMAX=7;
-const EINST0={fix:[],berichte:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
+const EINST0={fix:[],berichte:[],draussen:[],regeln:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
 const FORMAT="haushaltsbuch",VERSION=1;
 class Fehler extends Error{}
 const sum=l=>l.reduce((a,x)=>a+x,0),kopie=x=>JSON.parse(JSON.stringify(x));
@@ -181,6 +181,18 @@ function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat
 /* Festlegung für die Zahlungen wie x; ersetzt frühere, die dasselbe meinen. r=null: wieder selbst erkennen */
 function legeFest(B,einst,x,{r,g=null,b=null}){const e=ganz(einst),h=haendler(x.t),f=fluss1(B,x),w=Math.abs(mein(x));e.fix=e.fix.filter(y=>!(regelGilt(y,h,f,w)||g==null&&y.f===f&&gleicherHaendler(haendler(y.t),h)));if(r!=null)e.fix.push({t:x.t,f,g,r,b});return e}
 const fixOk=l=>Array.isArray(l)&&l.every(y=>y&&typeof y.t==="string"&&(y.f===1||y.f===-1)&&(y.r===0||RHYTHMEN.includes(y.r))&&[y.g,y.b].every(v=>v==null||Number.isSafeInteger(v)&&v>0));
+/* Umsätze aus Auszügen, die nicht übernommen wurden: einst.draussen = [{id, d, b: Betrag mit Vorzeichen, n: Name, t: Text, k: Konto, h: Grund, a: Herkunft, da: anders erfasst, nur: gilt nur für diesen Umsatz, ok: geprüft}].
+   einst.regeln = [{t: Name, f: Richtung, u: Kategorie, null = immer draußen}] merkt sich die Entscheidung je Empfänger */
+const merkbar=n=>haendler(n).size>0&&!ONLINE.test(norm(n));
+const regelFuer=(einst,n,f)=>merkbar(n)?(einst.regeln||[]).find(r=>r.f===f&&gleicherHaendler(haendler(r.t),haendler(n))):undefined;
+const zuPruefen=x=>!x.ok&&!x.da;
+const gleichDraussen=(einst,x)=>x.nur||x.da?[x]:einst.draussen.filter(y=>y.id===x.id||!y.nur&&!y.da&&Math.sign(y.b)===Math.sign(x.b)&&gleicherHaendler(haendler(y.n),haendler(x.n)));
+function merkeRegel(einst,n,f,u){if(!merkbar(n))return einst;const alt=regelFuer(einst,n,f);return{...einst,regeln:[...einst.regeln.filter(r=>r!==alt),{t:n,f,u}]}}
+/* u: Kategorie = übernehmen, null = draußen lassen. Gilt auch für die übrigen Umsätze desselben Empfängers */
+function entscheide(B,einst,x,u){const l=gleichDraussen(einst,x),ids=new Set(l.map(y=>y.id));let e=ganz(einst);if(!x.nur&&!x.da)e=merkeRegel(e,x.n,Math.sign(x.b),u);
+ e.draussen=u===null?e.draussen.map(y=>ids.has(y.id)?{...y,ok:true}:y):e.draussen.filter(y=>!ids.has(y.id));
+ const art=unter(B,u).art;return{einst:e,paare:u===null?[]:l.map(y=>[null,buchung({id:y.id,d:y.d,t:y.t,u,g:art==="ein"?y.b:-y.b,q:art==="aus"?anteil(einst,y.k,y.d):100,k:y.k,a:y.a})]),n:l.length}}
+const draussenOk=e=>Array.isArray(e.draussen)&&e.draussen.every(x=>x&&["id","n","t","k"].every(f=>typeof x[f]==="string")&&istTag(x.d)&&Number.isSafeInteger(x.b))&&Array.isArray(e.regeln)&&e.regeln.every(r=>r&&typeof r.t==="string"&&(r.f===1||r.f===-1)&&(r.u===null||typeof r.u==="string"));
 /* Tags: freie Stichworte, z. B. für eine Reise */
 const tags=l=>{const r=[];for(const x of Array.isArray(l)?l:[]){const t=sauber(typeof x==="string"?x:"").replace(/^#+\s*/,"").slice(0,30).trim();if(t&&!r.some(y=>y.toLowerCase()===t.toLowerCase()))r.push(t)}return r.slice(0,8)};
 /* je Tag: Anzahl, Ausgaben, Zeitraum und Aufteilung; neueste zuerst */
@@ -270,7 +282,7 @@ function lies(text){
  if(j?.format!==FORMAT||!Array.isArray(j.buchungen))throw new Fehler("Das ist keine Sicherungsdatei dieser App.");
  if(j.version!==VERSION)throw new Fehler("Diese Datei stammt aus einer anderen Version der App.");
  const e={...kopie(EINST0),stufe:1,...(j.einst||{})},ob=x=>x&&typeof x==="object"&&!Array.isArray(x),txt=l=>Array.isArray(l)&&l.every(x=>typeof x==="string");
- if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
+ if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!draussenOk(e)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
  const H=hebe(e,j.buchungen.map(buchung)),B=baum(H.einst),bs=H.buchungen,ids=new Set(bs.map(x=>x.id));
  if(ids.size!==bs.length)throw new Fehler("Die Datei enthält doppelte Kennungen.");
  const x=bs.find(x=>!B.U.has(x.u));if(x)throw new Fehler(`Unbekannte Kategorie in der Datei: ${x.u}`);
@@ -285,7 +297,7 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  if(leer)for(const f of["ort","folge","aussehen","schnell","namen","aus"])e[f]=kopie(neu[f]);
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
- for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.berichte.length)e.berichte=neu.berichte||[];e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,neutral,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+ for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
