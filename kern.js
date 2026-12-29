@@ -145,14 +145,14 @@ const mz=m=>+m.slice(0,4)*12+ +m.slice(5,7)-1,mitte=l=>[...l].sort((a,b)=>a-b)[l
 const regelGilt=(r,h,f,b)=>r.f===f&&gleicherHaendler(haendler(r.t),h)&&(r.g==null||nahe(b,r.g,online(r.t)?.02:.15));
 /* Einnahme mit Zufluss oder Ausgabe/Sparen mit Abfluss; Erstattungen und ungeklärte Eingänge sind nie regelmäßig */
 const festbar=(B,x)=>!ungeklaert(x)&&mein(x)!==0&&fluss1(B,x)===(unter(B,x.u).art==="ein"?1:-1);
-const jeMonat=l=>{const m=new Map();for(const x of l)m.set(mz(x.d),(m.get(mz(x.d))||0)+Math.abs(mein(x)));return[...m].sort((a,b)=>a[0]-b[0])};
+const jeMonat=l=>{const m=new Map();for(const x of l)m.set(mz(monatVon(x)),(m.get(mz(monatVon(x)))||0)+Math.abs(mein(x)));return[...m].sort((a,b)=>a[0]-b[0])};
 function abstand(l){const m=jeMonat(l).map(x=>x[0]);if(m.length<3||l.length>1.25*m.length)return 0;const v=l.map(x=>Math.abs(mein(x)));if(Math.max(...v)>1.6*Math.min(...v))return 0;
  if(m.length>=.8*(m.at(-1)-m[0]+1))return 1;const d=m[1]-m[0];return(d===3||d===6)&&m.every((x,i)=>!i||x-m[i-1]===d)?d:0}
 function feste(B,bs,einst,heute){const jetzt=mz(heute),r=[],offen=[],regeln=[...(einst.fix||[])].sort((a,b)=>(a.g==null)-(b.g==null)),je=new Map();
  const neu=bs.reduce((a,x)=>!x.hand&&x.d>a?x.d:a,""),ref=neu?Math.min(jetzt,mz(neu)):jetzt;
  const dazu=(l,n,o={})=>{l=[...l].sort((a,b)=>a.d<b.d?-1:1);const x=l.at(-1),alle=jeMonat(l),vor=alle.filter(([m])=>m<jetzt),m=(vor.length?vor:alle).slice(-3).map(y=>y[1]),a=m.at(-1),b=m.at(-2);
   const typ=o.regel?.b??(n>1?Math.abs(mein(x)):b&&Math.abs(a-b)<=.01*a?a:mitte(m)),tol=o.regel||x.u==="Gehalt"?Math.max(n,3):n;
-  r.push({x,l,f:fluss1(B,x),r:n,typ,mehrfach:l.length>1.25*alle.length,g:null,regel:null,aktiv:mz(x.d)>=ref-tol,...o})};
+  r.push({x,l,f:fluss1(B,x),r:n,typ,mehrfach:l.length>1.25*alle.length,g:null,regel:null,aktiv:mz(monatVon(x))>=ref-tol,...o})};
  for(const x of bs){if(!festbar(B,x))continue;const h=haendler(x.t),f=fluss1(B,x),v=regeln.find(y=>regelGilt(y,h,f,Math.abs(mein(x))));
   if(v){if(v.r)je.has(v)?je.get(v).push(x):je.set(v,[x]);continue}
   if(x.u!=="Gehalt"&&(x.hand||online(x.t)))continue;const g=offen.find(g=>g.f===f&&g.geh===(x.u==="Gehalt")&&gleicherHaendler(g.h,h));g?g.l.push(x):offen.push({h,f,geh:x.u==="Gehalt",l:[x]})}
@@ -163,16 +163,17 @@ function feste(B,bs,einst,heute){const jetzt=mz(heute),r=[],offen=[],regeln=[...
   let rest=l,fund=false;for(;;){let best=null;for(const g of new Set(rest.map(x=>Math.abs(mein(x))))){const t=rest.filter(x=>nahe(Math.abs(mein(x)),g)),n=abstand(t);if(n&&(!best||t.length>best.t.length))best={t,n,g}}
    if(!best)break;fund=true;dazu(best.t,best.n,{g:best.g});rest=rest.filter(x=>!best.t.includes(x))}
   /* oft, aber mit wechselndem Betrag: nur als Vorschlag */
-  const nah=l.filter(x=>mz(x.d)>ref-6),k=jeMonat(nah).length;if(!fund&&k>=4&&nah.length<=1.3*k)vielleicht.push([...l].sort((a,b)=>a.d<b.d?-1:1).at(-1))}
+  const nah=l.filter(x=>mz(monatVon(x))>ref-6),k=jeMonat(nah).length;if(!fund&&k>=4&&nah.length<=1.3*k)vielleicht.push([...l].sort((a,b)=>a.d<b.d?-1:1).at(-1))}
  return{l:r.sort((a,b)=>b.typ/b.r-a.typ/a.r),ids:new Set(r.flatMap(e=>e.l.map(x=>x.id))),vielleicht}}
 /* Ein Monat: regelmäßige Einnahmen minus regelmäßige Ausgaben = frei verfügbar. Im laufenden Monat zählt noch Ausstehendes mit dem üblichen Betrag (offen).
    Was nur alle paar Monate kommt, zählt jeden Monat anteilig. flex: übrige Ausgaben und Gespartes, extra: einmalige Einnahmen */
 function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat={};let flex=0,extra=0;
- for(const e of F.l){const da=e.l.filter(x=>mz(x.d)===z),s=sum(da.map(x=>Math.abs(mein(x))));let w=0,offen=false;
-  if(e.r>1){if(lauf?e.aktiv:e.l.some(x=>Math.abs(mz(x.d)-z)<e.r))w=e.typ/e.r}
+ for(const e of F.l){const da=e.l.filter(x=>mz(monatVon(x))===z),s=sum(da.map(x=>Math.abs(mein(x))));let w=0,offen=false;
+  if(e.r>1){if(lauf?e.aktiv:e.l.some(x=>Math.abs(mz(monatVon(x))-z)<e.r))w=e.typ/e.r}
+  else if(e.x.u==="Gehalt"&&!da.length&&m===ersterMonat(bs,heute)){const n=e.l.filter(x=>mz(monatVon(x))===z+1);if(n.length){w=sum(n.map(mein));offen=true}}
   else if(!lauf)w=s;else if(da.length)w=e.mehrfach&&e.aktiv?Math.max(s,e.typ):s;else if(e.aktiv){w=e.typ;offen=true}
   if(w)(e.f>0?ein:aus).push({e,w:Math.round(w),offen})}
- for(const x of imZeitraum(bs,m)){if(F.ids.has(x.id)||ungeklaert(x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
+ for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
  const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
  return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
 /* Festlegung für die Zahlungen wie x; ersetzt frühere, die dasselbe meinen. r=null: wieder selbst erkennen */
@@ -221,19 +222,23 @@ const gleich=(a,b)=>["d","t","u","g","q","k","n","o","hand"].every(f=>a[f]===b[f
 
 /* p: "2026" oder "2026-11" */
 const imZeitraum=(bs,p)=>bs.filter(x=>x.d.startsWith(p));
+/* Gehalt ab dem 15. ist das Geld für den Folgemonat und zählt in allen Auswertungen dort. Das Buchungsdatum bleibt */
+const folgemonat=(m,n=1)=>{const z=+m.slice(0,4)*12+ +m.slice(5,7)-1+n;return`${Math.floor(z/12)}-${String(z%12+1).padStart(2,"0")}`};
+const monatVon=x=>x.u==="Gehalt"&&x.d.slice(8)>="15"?folgemonat(x.d.slice(0,7)):x.d.slice(0,7);
+const imMonat=(bs,p)=>bs.filter(x=>monatVon(x).startsWith(p)),ersterMonat=(bs,heute)=>bs.reduce((a,x)=>x.d<a?x.d:a,heute).slice(0,7);
 function monate(p,erster,heute){const a=p.length===7?[p]:Array.from({length:12},(_,i)=>`${p}-${String(i+1).padStart(2,"0")}`);return a.filter(m=>m>=erster&&m<=heute.slice(0,7))}
 /* Geldeingang, von dem noch niemand gesagt hat, was er war: weder Einnahme noch Abzug von den Ausgaben */
 const ungeklaert=x=>x.u==="Offen"&&x.g<0;
 function periode(B,bs,p,heute){
  const eing={n:0,s:0},ein={},spar={},kat={};let E=0,A=0,S=0;const erster=bs.length?bs.reduce((a,x)=>x.d<a?x.d:a,"9999").slice(0,7):heute.slice(0,7),mit=new Set();
- for(const x of imZeitraum(bs,p)){const c=unter(B,x.u),b=mein(x);
+ for(const x of imMonat(bs,p)){const c=unter(B,x.u),b=mein(x);
   if(ungeklaert(x)){eing.n++;eing.s-=b;continue}
-  if(c.art==="ein"){E+=b;ein[x.u]=(ein[x.u]||0)+b;if(x.u==="Gehalt")mit.add(x.d.slice(0,7))}
+  if(c.art==="ein"){E+=b;ein[x.u]=(ein[x.u]||0)+b;if(x.u==="Gehalt")mit.add(monatVon(x))}
   else if(c.art==="spar"){S+=b;spar[x.u]=(spar[x.u]||0)+b}
   else{A+=b;const k=kat[c.h]??={s:0,u:{}};k.s+=b;k.u[x.u]=(k.u[x.u]||0)+b}}
  const ms=monate(p,erster,heute),fehlt=ms.filter(m=>!mit.has(m)),ok=E>0&&fehlt.length<ms.length;
- /* Laufender Monat vor dem Gehalt: vorläufig mit dem Gehalt des Vormonats rechnen */
- let vor=null;if(p===heute.slice(0,7)&&!mit.size){const[j,i]=p.split("-").map(Number),m=i>1?`${j}-${String(i-1).padStart(2,"0")}`:`${j-1}-12`,b=sum(imZeitraum(bs,m).filter(x=>x.u==="Gehalt").map(mein));if(b>0&&E+b>0)vor={m,b,E:E+b,vsq:S/(E+b),gsq:(E+b-A)/(E+b)}}
+ /* Fehlt das Gehalt im laufenden Monat, gilt vorläufig das des Monats davor. Im ersten erfassten Monat das des Monats danach, denn die Zahlung davor liegt vor dem Beginn */
+ let vor=null;if(p.length===7&&!mit.size&&(p===heute.slice(0,7)||p===erster)){const g=m=>sum(imMonat(bs,m).filter(x=>x.u==="Gehalt").map(mein));let m=folgemonat(p,-1),b=g(m);if(!b&&p===erster){m=folgemonat(p);b=g(m)}if(b>0&&E+b>0)vor={m,b,E:E+b,vsq:S/(E+b),gsq:(E+b-A)/(E+b)}}
  return{E,A,S,eing,vor,rest:E+eing.s-A-S,ein,spar,kat:Object.entries(kat).sort((a,b)=>b[1].s-a[1].s),fehlt,vsq:ok?S/E:null,gsq:ok?(E-A)/E:null};
 }
 /* Zusammenfassung für das iPhone-Widget: nur Monatssumme und Gruppen in ganzen Euro, nie einzelne Buchungen */
@@ -250,7 +255,7 @@ function fluss(B,p){
  let sp=0;for(const[u,v]of Object.entries(p.spar))v>=0?sp+=v:li.push([n(u),-v,"spar"]);
  for(const[h,x]of p.kat)(x.s>=0?re:li).push([B.K.get(h).name,Math.abs(x.s),B.K.get(h).f]);
  if(sp)re.push([B.K.get("Sparen").name,sp,"spar"]);
- if(p.eing.s>0)li.push(["Ungeklärt",p.eing.s,"unk"]);if(p.vor)li.push(["Vormonat",p.vor.b,"ein"]);const rest=p.rest+(p.vor?.b||0);
+ if(p.eing.s>0)li.push(["Ungeklärt",p.eing.s,"unk"]);if(p.vor)li.push(["Vorläufig",p.vor.b,"ein"]);const rest=p.rest+(p.vor?.b||0);
  if(rest>0)re.push(["Übrig",rest,"rest"]);if(rest<0)li.push(["Rücklage",-rest,"rest"]);
  const o=l=>l.filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);return{li:o(li),re:o(re)};
 }
@@ -277,6 +282,6 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
  for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.berichte.length)e.berichte=neu.berichte||[];e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
