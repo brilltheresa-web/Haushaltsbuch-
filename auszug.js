@@ -31,7 +31,9 @@ function liesDkb(seiten){
  /* Inhaber: Zeilen über der IBAN bis zur Straße (erste Ziffer) */
  const li=zeilen(S[0].filter(t=>t.x<300&&t.y>oben+2)).map(z=>z.s),inh=[];for(const z of li){if(/\d/.test(z)||/^Auszug/.test(z)){if(inh.length)break;continue}inh.push(...z.split(/\s+und\s+|\s*&\s*/))}
  const zahl=new Map(),kz=wert(ib[0].replace(/\s/g,""),6);
- return{kennung:kz,von,bis,inhaber:inh.map(t=>t.replace(/\b(?:Herrn?|Frau|Eheleute|Dr\.|Prof\.)\s*/g,"").trim()).filter(Boolean),
+ /* Kontostand, falls der Auszug einen für das Ende des Zeitraums nennt. Er ist nur ein Vorschlag, der Nutzer bestätigt ihn */
+ const st=[...alles.matchAll(/\b(?:Kontostand|Saldo)\b(?: (?:am|vom|zum|per))?:? ?(\d\d\.\d\d\.\d{4})?[^\d\n+−-]{0,20}([-−+]?\d{1,3}(?:\.\d{3})*,\d\d)(?!\d)/g)].filter(q=>!q[1]||isoTag(q[1])===bis);
+ return{kennung:kz,stand:st.length===1?KERN.betrag(st[0][2].replace("+","")):null,von,bis,inhaber:inh.map(t=>t.replace(/\b(?:Herrn?|Frau|Eheleute|Dr\.|Prof\.)\s*/g,"").trim()).filter(Boolean),
   ums:ums.map(({d,b,z})=>{const r=[kz,d,b,...z].join("|"),i=(zahl.get(r)||0)+1;zahl.set(r,i);return{id:wert(r+"|"+i),d,b,name:sauber(z[0]),zweck:z.slice(1).filter(q=>!/^(?:IBAN\b|[A-Z]{2}\d{2}[A-Z0-9]{8,})/.test(q)).join(" ")}})};
 }
 /* Trade Republic: Tag, Monat und Jahr stehen übereinander, Betrag und Saldo auf Höhe des Monats. Vorzeichen und Vollständigkeit kommen aus dem Saldo */
