@@ -25,6 +25,12 @@ async function save({filename,data}){const f=new File([data],filename,{type:"app
 self.claude={use:async n=>{if(n==="db"){await oeffne().catch(()=>oeffne());return{doc,collection:sammlung}}if(n==="user")return{id:async()=>"ich"};if(n==="downloads")return{save};return null}};
 self.EIGEN={pdf:"pdf/"};
 navigator.storage?.persist?.().catch(()=>{});
-/* offline starten; neue Fassung wird im Hintergrund geladen und gilt ab dem nächsten Start */
+/* offline starten; neue Fassung wird im Hintergrund geladen und dann übernommen */
+/* Eine neue Fassung gilt sofort, solange noch nichts angetippt wurde, sonst beim nächsten Wechsel zur App */
+if("serviceWorker"in navigator&&navigator.serviceWorker.controller){let neu=false,benutzt=false;
+ const laden=()=>{if(neu&&!benutzt&&!document.querySelector(".sheet")){neu=false;location.reload()}};
+ addEventListener("pointerdown",()=>{benutzt=true},true);addEventListener("keydown",()=>{benutzt=true},true);
+ document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){benutzt=false;laden()}});
+ navigator.serviceWorker.addEventListener("controllerchange",()=>{neu=true;laden()})}
 if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("dienst.js",{updateViaCache:"none"}).then(r=>document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")r.update().catch(()=>{})})).catch(()=>{}));
 })();
