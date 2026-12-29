@@ -36,6 +36,26 @@ function liesDkb(seiten){
  return{kennung:kz,stand:st.length===1?KERN.betrag(st[0][2].replace("+","")):null,von,bis,inhaber:inh.map(t=>t.replace(/\b(?:Herrn?|Frau|Eheleute|Dr\.|Prof\.)\s*/g,"").trim()).filter(Boolean),
   ums:ums.map(({d,b,z})=>{const r=[kz,d,b,...z].join("|"),i=(zahl.get(r)||0)+1;zahl.set(r,i);return{id:wert(r+"|"+i),d,b,name:sauber(z[0]),zweck:z.slice(1).filter(q=>!/^(?:IBAN\b|[A-Z]{2}\d{2}[A-Z0-9]{8,})/.test(q)).join(" ")}})};
 }
+/* Monatlicher Kontoauszug der DKB: Alter und neuer Kontostand stehen dabei, die erste Zeile je Umsatz ist die Buchungsart. Der Auszug endet mitten am Tag,
+   Umsätze vom ersten Tag stehen meist im Auszug davor. Kennungen beginnen mit M: Die Umsatzliste vergibt für denselben Umsatz andere */
+function liesMonat(seiten){
+ const kaputt=()=>new Fehler("Der Kontoauszug ist nicht vollständig lesbar. Es wurde nichts übernommen."),S=seiten.map(p=>p.filter(t=>t.s.trim())),kopf=zeilen(S[0]||[]).map(z=>z.s),alles=kopf.join("\n"),
+  nr=/^Kontoauszug (\d+\/\d{4})/m.exec(alles),ib=/\bDE\d{2}(?:\s?\d{4}){4}\s?\d{2}\b/.exec(alles),GELD1=/([-−]?\d{1,3}(?:\.\d{3})*,\d\d)$/;
+ if(!nr||!ib)throw kaputt();let anf=null,end=null;const roh=[];
+ for(const p of S){if(end)break;const sp=re=>p.find(t=>re.test(t.s.trim())),d=sp(/^Datum$/),e=d&&p.find(t=>t.s.trim()==="Erläuterung"&&Math.abs(t.y-d.y)<2),b=d&&p.find(t=>/^Betrag/.test(t.s.trim())&&Math.abs(t.y-d.y)<2);if(!e||!b)continue;
+  const fuss=p.filter(t=>/^Deutsche Kreditbank AG$/.test(t.s.trim())&&t.y<d.y).sort((x,y)=>y.y-x.y)[0],f=p.filter(t=>t.y<d.y-2&&t.y>(fuss?fuss.y+4:0));
+  for(const z of zeilen(f)){const st=/^Kontostand am (\d\d\.\d\d\.\d{4})/.exec(z.s),g=GELD1.exec(z.s),u=z.x<e.x-20&&/^(\d\d\.\d\d\.\d{4}) (.*)$/.exec(z.s);
+   if(st){const tag=isoTag(st[1]),n=g&&KERN.betrag(g[1]);if(!tag||g===null||n===null)throw kaputt();if(!anf)anf={d:tag,b:n};else{end={d:tag,b:n};break}}
+   else if(u){const tag=isoTag(u[1]),n=g&&KERN.betrag(g[1]);if(!anf||!tag||g===null||n===null)throw kaputt();roh.push({d:tag,b:n,art:u[2].slice(0,-g[1].length).trim(),z:[]})}
+   else if(roh.length&&z.x>=e.x-20)roh.at(-1).z.push(z.s)}}
+ if(!anf||!end)throw kaputt();
+ if(anf.b+roh.reduce((n,u)=>n+u.b,0)!==end.b)throw new Fehler("Alter Kontostand, Umsätze und neuer Kontostand passen nicht zusammen. Es wurde nichts übernommen.");
+ const i=ib[0].replace(/\s/g,""),kz=wert(i,6),li=zeilen(S[0].filter(t=>t.x<300)).map(z=>z.s),ab=li.findIndex(s=>/^Deutsche Kreditbank AG/.test(s)),inh=[];
+ for(const s of li.slice(ab+1)){if(/\d/.test(s))break;inh.push(...s.replace(/\b(?:Herrn?|Frau|Eheleute|Dr\.|Prof\.)\s*/g,"").split(/\s+und\s+|\s*&\s*/))}
+ /* Die Bank bricht lange Texte mitten im Wort um; Kennnummern helfen nicht beim Erkennen */
+ const rein=t=>sauber(t.replace(/Gläubiger-ID:?\s*\S*/g," ").replace(/PP\.\d+\.PP(?: PAYPAL)?|Agt\(\S+/g," ").replace(/I ?h ?r ?E ?i ?n ?k ?a ?u ?f ?b ?e ?i\b/gi,"Ihr Einkauf bei").split(" ").filter(w=>!(w.length>9&&/\d/.test(w)&&/^[A-Z\d]+$/.test(w))).join(" ")).slice(0,160),zahl=new Map();
+ return{monat:nr[1],kennung:kz,von:anf.d,bis:end.d,anf:anf.b,end:end.b,stand:end.b,inhaber:inh.map(t=>t.trim()).filter(Boolean),
+  ums:roh.map(({d,b,art,z})=>{const r=[kz,d,b,art,...z].join("|"),n=(zahl.get(r)||0)+1;zahl.set(r,n);return{id:"M"+wert(r+"|"+n,13),d,b,name:sauber(z[0]||art)||art||"Ohne Text",zweck:rein(z.slice(1).join(" ")+(/Geldautomat/.test(art)?" Geldautomat":""))}})}}
 /* Trade Republic: Tag, Monat und Jahr stehen übereinander, Betrag und Saldo auf Höhe des Monats. Vorzeichen und Vollständigkeit kommen aus dem Saldo */
 const MONATE=["jan","feb","mär|mar","apr","mai|may","jun","jul","aug","sep","okt|oct","nov","dez|dec"],TYP=/^(Kartentransaktion|Überweisung|Handel|Zinsen|Bonus|Erträge|Lastschrift|Empfehlung|Prämie|Gebühren?|Steuern?|Card Transaction|Transfer|Trade|Interest Payment|Interest|Reward)\b\s*/i;
 const wortTag=t=>{const m=/^(\d\d?)\.? ([A-Za-zä]{3,9})\.? (\d{4})$/.exec(t.trim()),i=m?MONATE.findIndex(x=>new RegExp(`^(?:${x})`,"i").test(m[2])):-1,d=i>=0&&`${m[3]}-${String(i+1).padStart(2,"0")}-${m[1].padStart(2,"0")}`;return d&&KERN.istTag(d)?d:null};
@@ -103,7 +123,7 @@ function liesSc(seiten){
  return{konto:SCALABLE,von:g.von,bis:g.bis,inhaber:[],ums,warn:g.diff?"Der Kontostand geht nicht ganz auf. Vergleiche die Liste bitte mit deinem Auszug.":""};
 }
 /* Überschrift statt Bankname: der Name einer anderen Bank kann auch in einem Umsatz stehen */
-const liesPdf=seiten=>{const hat=re=>(seiten[0]||[]).some(t=>re.test(t.s.trim()));return hat(/^Kontoauszug zu Ihrer .*Kreditkarte/)?liesKarte(seiten):hat(/^Cashkonto/)?liesTr(seiten):istSc(seiten)?liesSc(seiten):liesDkb(seiten)};
+const liesPdf=seiten=>{const hat=re=>(seiten[0]||[]).some(t=>re.test(t.s.trim()));return hat(/^Kontoauszug zu Ihrer .*Kreditkarte/)?liesKarte(seiten):hat(/^Cashkonto/)?liesTr(seiten):istSc(seiten)?liesSc(seiten):hat(/^Kontoauszug \d+\/\d{4}$/)&&hat(/^Deutsche Kreditbank AG$/)?liesMonat(seiten):liesDkb(seiten)};
 /* CSV mit Anführungszeichen: Zeilen aus Feldern */
 function csv(t){const l=[[""]];let q=false;for(let i=0;i<t.length;i++){const c=t[i],z=l.at(-1);if(q){if(c!=='"')z[z.length-1]+=c;else if(t[i+1]==='"'){z[z.length-1]+=c;i++}else q=false}
  else if(c==='"')q=true;else if(c===",")z.push("");else if(c==="\n")l.push([""]);else if(c!=="\r")z[z.length-1]+=c}
@@ -151,7 +171,7 @@ function ordne(aus,bs,einst,konto){
   fremd=new Set(R.filter(r=>r.x.hand&&r.x.k&&r.x.k!==konto)),
   inh=aus.inhaber.map(n=>[...worte(n)]).filter(w=>w.length>1),nah=(a,b,n=NAH)=>Math.abs(KERN.tageSeit(a,b))<=n;
  /* Still als bekannt gilt nur, was im Zeitraum des Auszugs liegt und nicht selbst aus einem Auszug stammt (Kennung mit 14 Stellen, wird genau erkannt) */
- const ausAuszug=r=>/^[0-9a-f]{14}$/.test(r.x.id),drin=r=>r.x.d>=aus.von&&r.x.d<=aus.bis,still=r=>!ausAuszug(r)&&(drin(r)||r.x.hand);
+ const ausAuszug=r=>/^[0-9a-f]{14}$/.test(r.x.id),vonBank=r=>/^M?[0-9a-f]{13,14}$/.test(r.x.id),drin=r=>r.x.d>=aus.von&&r.x.d<=aus.bis,still=r=>!ausAuszug(r)&&(drin(r)||r.x.hand);
  const E=aus.ums.map(v=>{const pp=konto!=="PayPal"&&PP.test(norm(v.name)),m=pp?ppHaendler(v):"",u=pp?{...v,name:m||"PayPal",zweck:""}:v;return{u,pp,b:u.b,w:worte(v.name+" "+(KARTE.test(v.zweck)?"":v.zweck)),h:KERN.haendler(u.name,KARTE.test(u.zweck)?"":u.zweck),art:null,an:false,hin:"",treff:[],alt:null,x:null}});
  const bekannt=(e,r)=>{e.art="bekannt";e.treff=r.map(q=>q.x);for(const q of r)frei.delete(q)};
  for(const e of E)if(e.b===0)e.art="info";else if(kopf.has(e.u.id))bekannt(e,R.filter(r=>r.x.id===e.u.id));
@@ -161,11 +181,11 @@ function ordne(aus,bs,einst,konto){
  for(const e of E)if(!e.art){const je=new Map();for(const r of frei)if(still(r)&&r.b&&Math.sign(r.b)===Math.sign(e.b)&&Math.abs(r.b)<Math.abs(e.b)&&nah(r.x.d,e.u.d))je.set(r.x.d,[...(je.get(r.x.d)||[]),r]);
   for(const l of je.values()){const an=l.filter(r=>schnitt(r.w,e.w));for(const a of an){const t=teile(l.filter(r=>r!==a),e.b-a.b,[a]);if(t){bekannt(e,t);break}}if(e.art)break}}
  /* Kartenrechnung: ältere Rechnungen stehen als eine Summe „Kreditkarte: …“ beim Bankkonto */
- const KR=R.filter(r=>/^kreditkarte\b/i.test(r.x.t)&&r.x.k!==KARTENKONTO&&r.b<0&&!ausAuszug(r));
+ const KR=R.filter(r=>/^kreditkarte\b/i.test(r.x.t)&&r.x.k!==KARTENKONTO&&r.b<0&&!vonBank(r));
  if(konto===KARTENKONTO&&aus.saldo<0){const r=KR.find(r=>r.b===aus.saldo&&r.x.d>=aus.bis&&KERN.tageSeit(aus.bis,r.x.d)<=45);if(r)for(const e of E)if(!e.art&&e.u.karte!=="rueck"){e.art="bekannt";e.treff=[r.x];e.hin="In der Kartenrechnung enthalten"}}
  if(konto!==KARTENKONTO)for(const e of E)if(!e.art&&e.b<0&&KARTENBANK.test(norm(e.u.name))){const r=KR.find(r=>frei.has(r)&&r.b===e.b&&nah(r.x.d,e.u.d));if(r)bekannt(e,[r])}
  /* Vom Bankkonto schon gezählte PayPal-Zahlungen und Kartenrechnungen: der genauere Bericht löst sie ab, nichts zählt doppelt */
- const gezaehlt=re=>R.filter(r=>r.x.k!==konto&&!r.x.hand&&ausAuszug(r)&&re.test(r.x.a||norm(r.x.t)));
+ const gezaehlt=re=>R.filter(r=>r.x.k!==konto&&!r.x.hand&&vonBank(r)&&re.test(r.x.a||norm(r.x.t)));
  if(konto==="PayPal"){const l=gezaehlt(/\bpaypal\b/),p=[];for(const e of E)if(!e.art)for(const r of l){const t=KERN.tageSeit(e.u.d,r.x.d),n=schnitt(r.h,e.h);if(t>=-3&&t<=(r.b>0?31:10)&&Math.sign(r.b)===Math.sign(e.b)&&(r.b===e.b||n&&Math.abs(r.b)<Math.abs(e.b)))p.push([r.b===e.b?n?0:1:2,Math.abs(t),e,r])}
   const weg=new Set();for(const[,,e,r]of p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]))if(!e.abl&&!weg.has(r)){e.abl=r;weg.add(r)}}
  if(konto===KARTENKONTO&&aus.saldo<0){const b={bis:aus.bis,saldo:aus.saldo},l=gezaehlt(/^kreditkarte\b|\b(easybank|bawag|barclays|barclaycard)\b/).filter(r=>r.b<0&&passtRechnung(b,r.x.d,r.b)).sort((a,c)=>(c.b===b.saldo)-(a.b===b.saldo)||(a.x.d<c.x.d?-1:1));if(l.length)E.weg=[l[0].x]}
@@ -184,7 +204,7 @@ function ordne(aus,bs,einst,konto){
   if(!t.length)for(const a of l)for(const c of l)if(!t.length&&a.b>0&&c.b<0&&a.b+c.b===r.b)t=[a,c];
   for(const e of t){e.art="bekannt";e.treff=[r.x];e.hin="Netto in einer Buchung enthalten"}}
  /* Zinsen und Sparplan stehen in älteren Daten als eine Summe je Monat ohne Konto. Sie decken alles bis zum letzten alten Eintrag dieses Kontos ab */
- const altBis=R.reduce((d,r)=>r.x.k===konto&&!r.x.hand&&!ausAuszug(r)&&r.x.d>d?r.x.d:d,"");
+ const altBis=R.reduce((d,r)=>r.x.k===konto&&!r.x.hand&&!vonBank(r)&&r.x.d>d?r.x.d:d,"");
  for(const r of R)if(!r.x.k&&!r.x.hand&&altBis){const m=r.x.d.slice(0,7),l=E.filter(e=>!e.art&&e.u.fest===r.x.u&&e.u.d.startsWith(m)&&e.u.d<=altBis),s=l.reduce((n,e)=>n+e.b,0),ganz=aus.von<=m+"-01"&&aus.bis>=(altBis.startsWith(m)?altBis:m+"-28");
   for(const e of l){e.art="bekannt";e.treff=[r.x];e.fehlt=ganz&&s!==r.b;e.hin=e.fehlt?"Die Monatssumme in der App weicht ab":"In der Monatssumme enthalten"}}
  /* Vorschlag aus früheren Buchungen: ähnlichster Name, gleicher Betrag und gleiches Konto zählen mit */
@@ -255,6 +275,8 @@ const herkunft=e=>e.pp?"paypal":e.karte?"kreditkarte":e.scalable?"scalable":e.se
 /* Einstellungen nach dem Einlesen: nicht Übernommenes bleibt mit Grund sichtbar, Freigaben gelten künftig für denselben Empfänger */
 function merkeDraussen(einst,aus,E,konto){const ids=new Set(aus.ums.map(u=>u.id)),alt=new Map((einst.draussen||[]).map(x=>[x.id,x]));let e=einst;
  const neu=E.filter(q=>!q.an&&q.x&&(q.art==="umbuchung"||q.doppel||q.weg)).map(q=>({id:q.u.id,d:q.u.d,b:q.b,n:q.u.name,t:q.x.t,k:konto,h:q.art==="umbuchung"||q.doppel?q.hin:"Von dir weggelassen",a:herkunft(q),da:!!q.da,nur:!!q.doppel||!KERN.merkbar(q.u.name),ok:!!q.weg||!!alt.get(q.u.id)?.ok}));
+ /* Derselbe Umsatz kann schon aus dem monatlichen Kontoauszug vermerkt sein, dort mit anderer Kennung */
+ for(const n of neu)if(!alt.has(n.id)&&!/^M/.test(n.id)){const m=[...alt.values()].filter(x=>/^M/.test(x.id)&&x.k===n.k&&x.b===n.b&&Math.abs(KERN.tageSeit(x.d,n.d))<=NAH).sort((a,b)=>Math.abs(KERN.tageSeit(a.d,n.d))-Math.abs(KERN.tageSeit(b.d,n.d)))[0];if(m){alt.delete(m.id);n.ok=n.ok||!!m.ok}}
  /* Löst ein PayPal- oder Kartenbericht eine Abbuchung ab, bleibt sie als Bewegung des Bankkontos vermerkt */
  const T=KERN.baum(einst),ab=E.some(q=>q.an)?[...(E.weg||[]),...E.filter(q=>q.an&&q.abl).map(q=>q.abl.x)]:[];
  for(const x of ab)if(!alt.has(x.id))neu.push({id:x.id,d:x.d,b:T.U.get(x.u)?.art==="ein"?x.g:-x.g,n:x.t,t:x.t,k:x.k,h:`Einkäufe stehen beim Konto ${konto}`,a:x.a||"",da:true,nur:true,ok:false});
@@ -262,6 +284,6 @@ function merkeDraussen(einst,aus,E,konto){const ids=new Set(aus.ums.map(u=>u.id)
  return{...e,draussen:[...[...alt.values()].filter(x=>!ids.has(x.id)),...neu]}}
 /* Herkunft bleibt vermerkt (a), auch wenn der Text später geändert wird: daran erkennt ein späterer Bericht die Zahlung */
 const paareNeu=E=>E.filter(e=>e.an&&e.x).map(e=>herkunft(e)?{...e,x:{...e.x,a:herkunft(e)}}:e).flatMap(e=>e.alt?[[e.alt,null],[null,e.x]]:[[null,e.x]]);
-return{liesDkb,liesTr,liesSc,liesKarte,liesPdf,liesPaypal,ordne,setze,uebertrage,gleich,andere,paare,merkeBericht,merkeDraussen,worte};
+return{liesDkb,liesMonat,liesTr,liesSc,liesKarte,liesPdf,liesPaypal,ordne,setze,uebertrage,gleich,andere,paare,merkeBericht,merkeDraussen,worte};
 })();
 if(typeof module!=="undefined")module.exports=AUSZUG;
