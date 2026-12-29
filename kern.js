@@ -15,7 +15,7 @@ const GRUND=[
 ["Auslagen","ausl","tausch",["Dienstreisen","Eltern","Freunde & Familie"]],
 ["Unklar","unk","frage",["Offen"]],
 ["Einnahmen","ein","eingang",["Gehalt","Steuererstattung","Zinsen & Kapitalerträge","Verkäufe","Staatliche Leistungen","Mieteinnahmen","Geldgeschenke","Sonstiger Eingang"],"ein"],
-["Sparen","spar","spar",["Wertpapiere & ETF","Kredittilgung","Tagesgeld & Festgeld","Altersvorsorge","Bausparen","Sparkonto"],"spar"],
+["Sparen","spar","spar",["Wertpapiere & ETF","Kredittilgung","Tagesgeld & Festgeld","Altersvorsorge","Bausparen","Sparkonto","ETFs VWL"],"spar"],
 /* Geld, das nur den Ort wechselt: sichtbar, zählt aber in keiner Summe */
 ["Umbuchungen","unk","tausch",["Eigenes Konto","Bargeld abgehoben"],"um"]];
 /* Stufe 1 -> 2: alte Gruppen und Unterkategorien. Die erste neue gilt, die weiteren nur, wenn ein Händlermuster dafür spricht */
@@ -26,7 +26,7 @@ const ALT={Supermarkt:["Lebensmittel & Getränke"],Energie:["Strom","Gas & Heizu
  "Streaming & Apps":["Apps & Software","TV, Video & Musik"],Tanken:["Tanken & Laden"],Bahn:["Bahn & ÖPNV"],Auto:["Werkstatt & Kfz-Kosten","Kfz-Versicherung","Kfz-Kredit & Leasing"],"Nicht zugeordnet":["Barauszahlung"],"Zinsen & Bonus":["Zinsen & Kapitalerträge"],"ETF-Sparplan":["Wertpapiere & ETF"]};
 /* Allgemein bekannte Händler und Wörter, auf norm(text). Der erste Treffer gilt. Auch für neue Kontoauszüge */
 const HAENDLER=[
-[/\bcongstar\b|\bklarmobil|\baldi ?talk|\bo2\b|telefonica/,"Handy"],[/zahnzusatz|krankenzusatz|auslandsreisekranken|zusatzvers|auslandssc|ausl\.? ?kv/,"Krankenzusatz"],[/hausr(at|\b)/,"Hausrat"],[/haftpflicht/,"Haftpflicht"],[/rechtsschutz/,"Rechtsschutz"],[/unfallvers/,"Unfall"],[/kfz-?vers|autovers/,"Kfz-Versicherung"],[/wohngeb(au|aeu)de/,"Wohngebäude"],[/berufsunf/,"Berufsunfähigkeit"],[/krankenvers/,"Krankenversicherung"],
+[/vermogenswirks|\bvwl\b/,"ETFs VWL"],[/\briester|\brurup|basisrente|altersvorsorge/,"Altersvorsorge"],[/\bcongstar\b|\bklarmobil|\baldi ?talk|\bo2\b|telefonica/,"Handy"],[/zahnzusatz|krankenzusatz|auslandsreisekranken|zusatzvers|auslandssc|ausl\.? ?kv/,"Krankenzusatz"],[/hausr(at|\b)/,"Hausrat"],[/haftpflicht/,"Haftpflicht"],[/rechtsschutz/,"Rechtsschutz"],[/unfallvers/,"Unfall"],[/kfz-?vers|autovers/,"Kfz-Versicherung"],[/wohngeb(au|aeu)de/,"Wohngebäude"],[/berufsunf/,"Berufsunfähigkeit"],[/krankenvers/,"Krankenversicherung"],
 [/\b(netflix|spotify|disney|dazn|rtl|sky|wow|paramount|deezer|apple music|youtube|joyn|audible|waipu|zattoo)\b/,"TV, Video & Musik"],[/\b(playstation|nintendo|steam|steampowered|xbox|epic games|gamestop)\b/,"Spiele"],[/\b(github|google|apple|itunes|icloud|microsoft|adobe|dropbox|surfshark|nordvpn|openai|anthropic)\b/,"Apps & Software"],
 [/\b(about you|zalando|snocks|c&a|peek|uniqlo|asos|deichmann|primark|esprit|breuninger|bonprix|tk maxx|zara)\b|\bh ?& ?m\b/,"Bekleidung & Schuhe"],[/\b(media ?markt|saturn|mms e-commerce|cyberport|notebooksbilliger|alternate|conrad electronic)\b/,"Elektronik"],[/\bfoto|calumet|\bkamera/,"Hobby & Foto"],
 [/\b(bauhaus|obi|hornbach|toom|hagebau\w*|dehner|raiffeisenmarkt)\b|baumarkt|garten-?center/,"Heimwerken & Garten"],[/\b(ikea|xxxlutz|hoffner|segmuller|poco|jysk|westwing|s(o|oe)strene)\b|\bmobel/,"Möbel & Haushaltsgeräte"],[/\b(thalia|hugendubel|osiander)\b|buchhand|bucher(ei)?\b|zeitung/,"Bücher & Zeitschriften"],
@@ -46,7 +46,7 @@ const FARBEN={essen:"Grün",lim:"Limette",abo:"Gelb",frei:"Orange",shop:"Koralle
 const SYMBOLE={besteck:"Besteck",korb:"Einkaufswagen",brot:"Brot",cafe:"Tasse",haus:"Haus",werkzeug:"Werkzeug",pflanze:"Pflanze",schild:"Schild",herz:"Herz",kind:"Kind",pfote:"Haustier",flug:"Reise",auto:"Auto",rad:"Fahrrad",ball:"Sport",kamera:"Kamera",musik:"Musik",buch:"Buch",tasche:"Tasche",geschenk:"Geschenk",handy:"Handy",schein:"Geld",tausch:"Tausch",stern:"Stern",glas:"Glas",bank:"Bank"};
 /* Gehalt trägt die Sparquoten, Offen die Prüfliste */
 const FEST=new Set(["Gehalt","Offen"]),SCHNELLMAX=7;
-const EINST0={fix:[],berichte:[],draussen:[],regeln:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
+const EINST0={fix:[],raten:[],berichte:[],draussen:[],regeln:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
 const FORMAT="haushaltsbuch",VERSION=1;
 class Fehler extends Error{}
 const sum=l=>l.reduce((a,x)=>a+x,0),kopie=x=>JSON.parse(JSON.stringify(x));
@@ -178,12 +178,19 @@ function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat
  for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
  const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
  return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
-/* Sparplan: was in einem Monat wohin ging (je), die regelmäßigen Raten (plan, im laufenden Monat auch die ausstehenden) und die Summen.
-   Zählt Einzahlungen minus Entnahmen, nicht den Wert eines Depots. schnitt: nur abgeschlossene Monate seit der ersten Einzahlung */
-function sparplan(B,bs,F,m,heute){const je={},monate={},jetzt=heute.slice(0,7);let ges=0,jahr=0,vorher=0,seit=null;
- for(const x of bs){if(ungeklaert(x)||unter(B,x.u).art!=="spar")continue;const b=mein(x),k=monatVon(x),z=monate[k]??={};z[x.u]=(z[x.u]||0)+b;ges+=b;if(k.slice(0,4)===m.slice(0,4))jahr+=b;if(k<jetzt)vorher+=b;if(k===m)je[x.u]=(je[x.u]||0)+b;if(!seit||k<seit)seit=k}
- const n=seit?mz(jetzt)-mz(seit):0,plan=frei(B,bs,F,m,heute).aus.filter(p=>unter(B,p.e.x.u).art==="spar");
- return{s:sum(Object.values(je)),je,monate,jahr,ges,seit,schnitt:n>0?Math.round(vorher/n):null,plan,soll:sum(plan.map(p=>p.w)),offen:sum(plan.filter(p=>p.offen).map(p=>p.w))}}
+/* Sparplan: Ziele mit ihren Kategorien, alles Übrige der Gruppe Sparen heißt rest */
+const SPARZIELE=[["etf",["Wertpapiere & ETF"]],["vwl",["ETFs VWL"]],["rente",["Altersvorsorge"]],["tag",["Tagesgeld & Festgeld","Sparkonto"]]],sparziel=u=>SPARZIELE.find(([,l])=>l.includes(u))?.[0]||"rest";
+/* einst.raten: von Hand eingetragene Raten, die auf keinem eingelesenen Konto stehen, z. B. VWL vom Arbeitgeber: {id, u, n: Name, g: je Monat, ab, bis: Monate, bis null = läuft weiter}.
+   Sie zählen nur im Sparplan, nie in Ausgaben, Sparquote oder „Frei verfügbar“, und erst ab dem ersten erfassten Monat */
+const istMonat=m=>typeof m==="string"&&istTag(m+"-01"),ratenOk=l=>Array.isArray(l)&&l.every(r=>r&&typeof r.id==="string"&&typeof r.u==="string"&&typeof r.n==="string"&&Number.isSafeInteger(r.g)&&r.g>0&&istMonat(r.ab)&&(r.bis===null||istMonat(r.bis)));
+/* Ein Monat: je Ziel (je), regelmäßige Raten vom Konto (plan, im laufenden Monat auch ausstehende), Raten von Hand (hand), Anteil vom Konto (konto).
+   monate: Verlauf je Ziel. Zählt Einzahlungen minus Entnahmen, nicht den Wert eines Depots. schnitt: nur abgeschlossene Monate */
+function sparplan(B,bs,F,m,heute,raten=[]){const monate={},jetzt=heute.slice(0,7),erster=ersterMonat(bs,heute),da=new Set();let ges=0,jahr=0,vorher=0,konto=0,seit=null;
+ const dazu=(k,u,b)=>{const z=monate[k]??={},s=sparziel(u);z[s]=(z[s]||0)+b;ges+=b;if(k.slice(0,4)===m.slice(0,4))jahr+=b;if(k<jetzt)vorher+=b;if(!seit||k<seit)seit=k};
+ for(const x of bs){if(ungeklaert(x)||unter(B,x.u).art!=="spar")continue;const b=mein(x),k=monatVon(x);dazu(k,x.u,b);if(k===m){konto+=b;da.add(sparziel(x.u))}}
+ for(const r of raten)for(let k=r.ab>erster?r.ab:erster;k<=jetzt&&(!r.bis||k<=r.bis);k=folgemonat(k))dazu(k,r.u,r.g);
+ const n=seit?mz(jetzt)-mz(seit):0,je=monate[m]||{},plan=frei(B,bs,F,m,heute).aus.filter(p=>unter(B,p.e.x.u).art==="spar"),hand=raten.filter(r=>r.ab<=m&&(!r.bis||m<=r.bis));
+ return{s:sum(Object.values(je)),je,da,konto,monate,jahr,ges,seit,schnitt:n>0?Math.round(vorher/n):null,plan,hand,soll:sum(plan.map(p=>p.w))+sum(hand.map(r=>r.g)),offen:sum(plan.filter(p=>p.offen).map(p=>p.w))}}
 /* Festlegung für die Zahlungen wie x; ersetzt frühere, die dasselbe meinen. r=null: wieder selbst erkennen */
 function legeFest(B,einst,x,{r,g=null,b=null}){const e=ganz(einst),h=haendler(x.t),f=fluss1(B,x),w=Math.abs(mein(x));e.fix=e.fix.filter(y=>!(regelGilt(y,h,f,w)||g==null&&y.f===f&&gleicherHaendler(haendler(y.t),h)));if(r!=null)e.fix.push({t:x.t,f,g,r,b});return e}
 const fixOk=l=>Array.isArray(l)&&l.every(y=>y&&typeof y.t==="string"&&(y.f===1||y.f===-1)&&(y.r===0||RHYTHMEN.includes(y.r))&&[y.g,y.b].every(v=>v==null||Number.isSafeInteger(v)&&v>0));
@@ -288,7 +295,7 @@ function lies(text){
  if(j?.format!==FORMAT||!Array.isArray(j.buchungen))throw new Fehler("Das ist keine Sicherungsdatei dieser App.");
  if(j.version!==VERSION)throw new Fehler("Diese Datei stammt aus einer anderen Version der App.");
  const e={...kopie(EINST0),stufe:1,...(j.einst||{})},ob=x=>x&&typeof x==="object"&&!Array.isArray(x),txt=l=>Array.isArray(l)&&l.every(x=>typeof x==="string");
- if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!draussenOk(e)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
+ if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!draussenOk(e)||!ratenOk(e.raten)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
  const H=hebe(e,j.buchungen.map(buchung)),B=baum(H.einst),bs=H.buchungen,ids=new Set(bs.map(x=>x.id));
  if(ids.size!==bs.length)throw new Fehler("Die Datei enthält doppelte Kennungen.");
  const x=bs.find(x=>!B.U.has(x.u));if(x)throw new Fehler(`Unbekannte Kategorie in der Datei: ${x.u}`);
@@ -303,7 +310,7 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  if(leer)for(const f of["ort","folge","aussehen","schnell","namen","aus"])e[f]=kopie(neu[f]);
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
- for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,sparplan,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+ for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.raten.length)e.raten=neu.raten||[];if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,sparplan,sparziel,SPARZIELE,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
