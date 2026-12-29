@@ -178,6 +178,9 @@ function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat
  for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
  const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
  return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
+/* Fixkosten einer Periode: was davon wirklich bezahlt ist, je Zahlung und je Gruppe. Ausgaben − s = variable Ausgaben. offen: im laufenden Monat noch ausstehend, zählt nicht mit */
+function fixkosten(B,bs,F,p,heute){const aus=x=>unter(B,x.u).art==="aus",im=new Set(imMonat(bs,p).filter(aus).map(x=>x.id)),kat={},l=F.l.filter(e=>aus(e.x)).map(e=>{const da=e.l.filter(x=>im.has(x.id));for(const x of da){const h=unter(B,x.u).h;kat[h]=(kat[h]||0)+mein(x)}return{e,n:da.length,b:sum(da.map(mein))}});
+ return{s:sum(l.map(x=>x.b)),kat,l:l.filter(x=>x.n).sort((a,b)=>b.b-a.b),offen:p===heute.slice(0,7)?frei(B,bs,F,p,heute).aus.filter(x=>x.offen&&aus(x.e.x)).map(x=>({e:x.e,b:x.w})):[]}}
 /* Das Girokonto 1:1 wie bei der Bank: jede Bewegung am Buchungstag mit vollem Betrag, auch Umbuchungen, Bargeld und nicht Übernommenes. Nichts Geschätztes.
    einst.kontostand = {k: Konto, d: Tag, b: Stand am Ende dieses Tages, vor: der Eintrag davor {d, b} oder null}. Davor rechnet die App zurück, danach weiter.
    Was am Stichtag oder früher gebucht ist, steckt im Stand schon drin, auch wenn es erst später in die App kommt */
@@ -188,11 +191,13 @@ const standAm=(l,s,d)=>!s?null:d>=s.d?s.b+sum(l.filter(y=>y.d>s.d&&y.d<=d).map(y
 function setzeStand(einst,k,d,b){const e=ganz(einst),a=e.kontostand?.k===k?e.kontostand:null,[n,v]=[{d,b},a&&{d:a.d,b:a.b},a?.vor].filter((x,i)=>x&&(!i||x.d!==d)).sort((x,y)=>x.d<y.d?1:-1);e.kontostand={k,d:n.d,b:n.b,vor:v||null};return e}
 /* So viel liegt der letzte Eintrag über dem, was die App vom Eintrag davor weitergerechnet hätte */
 const abweichung=(l,s)=>s?.vor?s.b-standAm(l,s.vor,s.d):0;
-/* Woraus der Kontostand besteht: gehalt (zählt für diesen Monat, meist Ende des Vormonats gezahlt) + andere Eingänge − ausgaben − gespart = rest, rest + uebertrag = summe.
+/* Woraus der Kontostand besteht: gehalt (zählt für diesen Monat, meist Ende des Vormonats gezahlt) + andere Eingänge − ausgaben − gespart − neben = rest, rest + uebertrag = summe.
+   ausgaben: wie in den Kategorien, Erstattungen mindern sie. neben: Bargeld, Umbuchungen und nicht Übernommenes, zählt in keiner Kategorie.
    Dazu folge, das Gehalt für den nächsten Monat, ergibt den Stand. Die summe ist der uebertrag des Folgemonats */
-function teile(B,l,m,anfang){const spar=y=>!!y.x&&unter(B,y.x.u).art==="spar",g=y=>y.x?.u==="Gehalt"?monatVon(y.x):"",im=l.filter(y=>y.d.startsWith(m)),s=f=>sum(im.filter(y=>!g(y)&&!spar(y)&&f(y.b)).map(y=>y.b)),gs=f=>sum(l.filter(f).map(y=>y.b)),
-  gehalt=gs(y=>g(y)===m),andere=s(b=>b>0),ausgaben=-s(b=>b<0),gespart=0-sum(im.filter(spar).map(y=>y.b)),rest=gehalt+andere-ausgaben-gespart,uebertrag=anfang-gs(y=>g(y)===m&&!y.d.startsWith(m));
- return{gehalt,andere,ausgaben,gespart,rest,uebertrag,summe:rest+uebertrag,folge:gs(y=>g(y)>m&&y.d.startsWith(m))}}
+function teile(B,l,m,anfang){const g=y=>y.x?.u==="Gehalt"?monatVon(y.x):"",art=y=>g(y)?"gehalt":!y.x?y.b>0?"ein":"um":ungeklaert(y.x)||y.b>0&&neutral(B,y.x)?"ein":unter(B,y.x.u).art,
+  im=l.filter(y=>y.d.startsWith(m)),s=a=>sum(im.filter(y=>art(y)===a).map(y=>y.b)),gs=f=>sum(l.filter(f).map(y=>y.b)),
+  gehalt=gs(y=>g(y)===m),andere=s("ein"),ausgaben=0-s("aus"),gespart=0-s("spar"),neben=0-s("um"),rest=gehalt+andere-ausgaben-gespart-neben,uebertrag=anfang-gs(y=>g(y)===m&&!y.d.startsWith(m));
+ return{gehalt,andere,ausgaben,gespart,neben,rest,uebertrag,summe:rest+uebertrag,folge:gs(y=>g(y)>m&&y.d.startsWith(m))}}
 /* Ein Monat auf dem Konto. frei (nur laufender Monat): Kontostand ohne ausstehende regelmäßige Zahlungen und ohne Gehalt, das für den Folgemonat zählt */
 function kontomonat(B,bs,einst,F,m,heute){const k=kontoName(einst,bs);if(!k)return null;const l=bewegungen(B,bs,einst,k),s=einst.kontostand,im=l.filter(y=>y.d.startsWith(m)),ein=sum(im.filter(y=>y.b>0).map(y=>y.b)),aus=-sum(im.filter(y=>y.b<0).map(y=>y.b)),
   stand=standAm(l,s,m+"-31"),lauf=m===heute.slice(0,7),r={k,l:im,ein,aus,diff:ein-aus,stand,anfang:stand===null?null:stand-ein+aus,abw:abweichung(l,s),bis:l.reduce((a,y)=>y.d>a?y.d:a,"")};
@@ -342,6 +347,6 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
  for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.kontostand)e.kontostand=neu.kontostand||null;if(!e.auszuege.length)e.auszuege=neu.auszuege||[];if(!e.raten.length)e.raten=neu.raten||[];if(!e.aufteilung.length)e.aufteilung=neu.aufteilung||[];if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,bewegungen,standAm,setzeStand,abweichung,kontoName,merkeAuszug,kontomonat,sparplan,sparziel,aufteilungFuer,SPARZIELE,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,fixkosten,frei,bewegungen,standAm,setzeStand,abweichung,kontoName,merkeAuszug,kontomonat,sparplan,sparziel,aufteilungFuer,SPARZIELE,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
