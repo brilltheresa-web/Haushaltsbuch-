@@ -136,7 +136,7 @@ const PP=/\bpaypal\b/,ppHaendler=u=>{const m=/ihr\s+einkauf\s+bei\s+(.+)/i.exec(
  t=m?m[1].replace(/\s*\b(?:Gläubiger|Mandat|Kundenref|End-to-End|EREF|MREF|CRED|IBAN|BIC)[\s\S]*$/i,""):k?k[1].replace(/[.*]+/g," "):"";return sauber(t).slice(0,80).replace(/[\s,;]+$/,"").trim()};
 /* Eingelesene Berichte (PayPal, Kreditkarte) mit Zeitraum. Ältere Bestände ohne diese Liste: Zeitraum aus den Buchungen */
 const berichte=(einst,bs,k)=>{const l=(einst.berichte||[]).filter(b=>b.k===k);if(l.length)return l;const d=bs.filter(x=>x.k===k&&!x.hand).map(x=>x.d).sort();return d.length?[{k,von:d[0],bis:d.at(-1),alt:true}]:[]};
-const merkeBericht=(einst,aus,k)=>{if(k!=="PayPal"&&k!==KARTENKONTO)return einst;const n={k,von:aus.von,bis:aus.bis};if(aus.saldo!=null)n.saldo=aus.saldo;return{...einst,berichte:[...(einst.berichte||[]).filter(b=>!(b.k===k&&b.von===n.von&&b.bis===n.bis)),n]}};
+const merkeBericht=(einst,aus,k)=>{if(k!=="PayPal"&&k!==KARTENKONTO&&k!==SCALABLE)return einst;const n={k,von:aus.von,bis:aus.bis};if(aus.saldo!=null)n.saldo=aus.saldo;return{...einst,berichte:[...(einst.berichte||[]).filter(b=>!(b.k===k&&b.von===n.von&&b.bis===n.bis)),n]}};
 /* Rechnung zum Kartenauszug: gleicher Betrag bis 45 Tage danach, sonst (Teilzahlung) die nächste Abbuchung bis 35 Tage danach */
 const passtRechnung=(b,d,g)=>{if(b.saldo>=0)return false;const t=KERN.tageSeit(b.bis,d);return b.alt?d>=b.von&&t<=75:t>=0&&(t<=35||t<=45&&g===b.saldo)};
 
@@ -167,6 +167,13 @@ function ordne(aus,bs,einst,konto){
  if(konto==="PayPal"){const l=gezaehlt(/\bpaypal\b/),p=[];for(const e of E)if(!e.art)for(const r of l){const t=KERN.tageSeit(e.u.d,r.x.d),n=schnitt(r.h,e.h);if(t>=-3&&t<=(r.b>0?31:10)&&Math.sign(r.b)===Math.sign(e.b)&&(r.b===e.b||n&&Math.abs(r.b)<Math.abs(e.b)))p.push([r.b===e.b?n?0:1:2,Math.abs(t),e,r])}
   const weg=new Set();for(const[,,e,r]of p.sort((a,b)=>a[0]-b[0]||a[1]-b[1]))if(!e.abl&&!weg.has(r)){e.abl=r;weg.add(r)}}
  if(konto===KARTENKONTO&&aus.saldo<0){const b={bis:aus.bis,saldo:aus.saldo},l=gezaehlt(/^kreditkarte\b|\b(easybank|bawag|barclays|barclaycard)\b/).filter(r=>r.b<0&&passtRechnung(b,r.x.d,r.b)).sort((a,c)=>(c.b===b.saldo)-(a.b===b.saldo)||(a.x.d<c.x.d?-1:1));if(l.length)E.weg=[l[0].x]}
+ /* Überweisungen auf das eigene Sparkonto oder an Scalable zählen vom Bankkonto als gespart. Kommt der Auszug des Zielkontos dazu, zählen die Käufe dort,
+    die Überweisung ist dann nur noch Umbuchung. Beide Seiten finden sich über Betrag und Tag */
+ const ZIEL=new Set([SCALABLE,"Trade Republic","Gemeinschaftskonto"]),eigenes=e=>!!e.u.eigen||inh.some(n=>{const w=worte(e.u.name);return n.every(x=>w.has(x))}),
+  gegen=(E,l)=>{const p=[],frei=new Set(l),m=new Map();for(const e of E)for(const r of frei)if(r.b===-e.b&&nah(r.x.d,e.u.d,5))p.push([Math.abs(KERN.tageSeit(r.x.d,e.u.d)),e,r]);
+   for(const[,e,r]of p.sort((a,b)=>a[0]-b[0]))if(!m.has(e)&&frei.delete(r))m.set(e,r);return m};
+ if(ZIEL.has(konto))E.um=[...gegen(E.filter(e=>e.b&&eigenes(e)),gezaehlt(/\bscalable\b|^eigen$/).filter(r=>T.U.get(r.x.u)?.art==="spar")).values()].map(r=>r.x);
+ const drueben=gegen(E.filter(e=>!e.art&&!ZIEL.has(konto)&&(eigenes(e)||/\bscalable\b/.test(norm(e.u.name)))),R.filter(r=>ZIEL.has(r.x.k)&&r.x.k!==konto&&T.U.get(r.x.u)?.art==="um"));
  /* Verkauf und Porto stehen in der App netto als eine Buchung ohne Konto */
  if(konto==="PayPal")for(const r of R)if(!r.x.k&&!r.x.hand&&drin(r)&&r.b){const l=E.filter(e=>!e.art&&nah(e.u.d,r.x.d));let t=l.filter(e=>e.b===r.b).slice(0,1);
   if(!t.length)for(const a of l)for(const c of l)if(!t.length&&a.b>0&&c.b<0&&a.b+c.b===r.b)t=[a,c];
@@ -176,7 +183,7 @@ function ordne(aus,bs,einst,konto){
  for(const r of R)if(!r.x.k&&!r.x.hand&&altBis){const m=r.x.d.slice(0,7),l=E.filter(e=>!e.art&&e.u.fest===r.x.u&&e.u.d.startsWith(m)&&e.u.d<=altBis),s=l.reduce((n,e)=>n+e.b,0),ganz=aus.von<=m+"-01"&&aus.bis>=(altBis.startsWith(m)?altBis:m+"-28");
   for(const e of l){e.art="bekannt";e.treff=[r.x];e.fehlt=ganz&&s!==r.b;e.hin=e.fehlt?"Die Monatssumme in der App weicht ab":"In der Monatssumme enthalten"}}
  /* Vorschlag aus früheren Buchungen: ähnlichster Name, gleicher Betrag und gleiches Konto zählen mit */
- const lern=R.filter(r=>r.x.u!=="Offen"&&!r.x.o&&r.h.size&&T.U.has(r.x.u)&&!(r.x.hand&&r.x.k));
+ const lern=R.filter(r=>r.x.u!=="Offen"&&!r.x.o&&r.h.size&&T.U.has(r.x.u)&&T.U.get(r.x.u).art!=="um"&&!(r.x.hand&&r.x.k));
  const rate=e=>{const l=[];for(const r of lern)if(Math.sign(r.b)===Math.sign(e.b)){const n=schnitt(r.h,e.h);if(n&&n/Math.min(r.h.size,e.h.size)>=.5)l.push([n/(r.h.size+e.h.size-n)+(r.b===e.b?.3:0)+(r.x.k===konto?.1:0),r])}
   l.sort((a,b)=>b[0]-a[0]||(a[1].x.d<b[1].x.d?1:-1));if(!l.length||l[0][0]<.34)return null;const o=l.filter(q=>q[0]>l[0][0]-.05).slice(0,3);return{r:l[0][1],klar:o.every(q=>q[1].x.u===o[0][1].x.u)}};
  /* Ohne passenden Verwendungszweck zählt nur der Name. War er schon verschieden einsortiert, bleibt es ein Vorschlag, ebenso bei Reisen, Auslagen für andere und nicht Zugeordnetem */
@@ -206,17 +213,19 @@ function ordne(aus,bs,einst,konto){
     if(d){fremd.delete(d);e.doppel=d.x;e.eigen=e.x;e.art="pruefen";e.an=false;e.hin=`Vielleicht dein Eintrag unter „${d.x.k}“`}}};
   /* PayPal und Kartenrechnung zählen vom Bankkonto, solange der eigene Bericht dafür fehlt */
   const nw=worte(e.u.name),ppZeit=e.pp&&ppB.some(b=>e.u.d>=b.von&&e.u.d<=b.bis),zaehlt=e.pp&&!ppDa.has(e)&&!ppZeit||karte&&!kaB.some(b=>passtRechnung(b,e.u.d,e.b));
+  /* sichtbar übernehmen, ohne dass es als Ausgabe zählt; eine frühere eigene Wahl für dieselbe Gegenseite geht vor */
+  const zeige=(k,h)=>{setze(e,k,true,T,einst,konto);anlegen();const a=T.U.get(k).art;if(e.an&&!e.alt&&!e.hin)e.hin=h||(a==="um"?"Umbuchung, zählt nicht als Ausgabe":a==="spar"?e.b<0?"Zählt als gespart":"Verringert das Gesparte":"")};
   if(zaehlt)anlegen();
   else if(e.pp&&e.b<0){const da=ppDa.has(e)||ppR.some(r=>Math.abs(KERN.tageSeit(r.x.d,e.u.d))<=7&&schnitt(r.h,e.h));um(da?"Kauf steht beim Konto PayPal":"Kauf beim Konto PayPal nicht gefunden");e.fehlt=!da}
   else if(e.pp)um("Auszahlung von PayPal");
   else if(e.u.karte==="rueck")um("Rückzahlung der Kartenrechnung");
-  else if(e.u.karte==="bar")um("Barabhebung, Bargeld trägst du einzeln ein");
+  else if(e.u.karte==="bar")zeige("Bargeld abgehoben","Zählt nicht als Ausgabe, Bargeld trägst du einzeln ein");
   else if(karte)um("Kartenrechnung, Einkäufe stehen beim Konto easybank");
-  else if(e.u.eigen)um("Umbuchung mit deinem Bankkonto");
-  else if(konto!==SCALABLE&&/\bscalable\b/.test(na))um(R.some(r=>r.x.k===SCALABLE)?"Umbuchung mit Scalable, Käufe stehen dort":"Umbuchung mit Scalable, lies auch diesen Auszug ein");
-  else if(inh.some(n=>n.every(w=>nw.has(w))))um("Eigenes Konto");
-  else if(e.b>0&&KERN.anteil(einst,konto,e.u.d)<100&&inh.some(n=>nw.size>1&&nw.has(n.at(-1))))um("Beitrag zum Gemeinschaftskonto");
-  else if(e.b<0&&/geldautomat|bargeldauszahlung|\batm\b/.test(na+" "+nz)||e.b<0&&BANK.test(na)&&KARTE.test(e.u.zweck))um("Barabhebung, Bargeld trägst du einzeln ein");
+  else if(e.u.eigen)zeige("Eigenes Konto","Umbuchung mit deinem Bankkonto");
+  else if(konto!==SCALABLE&&/\bscalable\b/.test(na)){const B=berichte(einst,bs,SCALABLE),da=drueben.has(e)||B.some(b=>nah(b.von,e.u.d)||e.u.d>=b.von&&e.u.d<=b.bis);e.scalable=true;zeige(da?"Eigenes Konto":g&&!(B.length&&T.U.get(g).art==="um")?g:"Wertpapiere & ETF",da?"Umbuchung, Käufe stehen beim Konto Scalable":"")}
+  else if(inh.some(n=>n.every(w=>nw.has(w)))){e.selbst=true;const da=ZIEL.has(konto)||drueben.has(e);zeige(da?"Eigenes Konto":g&&!(T.U.get(g).art==="um"&&R.some(r=>ZIEL.has(r.x.k)))?g:"Sparkonto")}
+  else if(e.b>0&&KERN.anteil(einst,konto,e.u.d)<100&&inh.some(n=>nw.size>1&&nw.has(n.at(-1))))zeige("Eigenes Konto","Beitrag zum Gemeinschaftskonto, zählt nicht als Einnahme");
+  else if(e.b<0&&/geldautomat|bargeldauszahlung|\batm\b/.test(na+" "+nz)||e.b<0&&BANK.test(na)&&KARTE.test(e.u.zweck))zeige("Bargeld abgehoben","Zählt nicht als Ausgabe, Bargeld trägst du einzeln ein");
   else anlegen();
  }
  return E;
@@ -228,9 +237,9 @@ function gleich(e,T,einst,konto){const h=e.doppel,q=T.U.get(h.u).art==="aus"&&h.
 function andere(e){e.alt=null;e.an=true;e.hin="";e.x=e.eigen}
 /* Wahl für e auf die übrigen unsicheren Umsätze desselben Händlers im Auszug übertragen; mögliche Doppelte bleiben zu prüfen */
 function uebertrage(E,e,u,T,einst,konto){if(ONLINE.test(norm(e.u.name)))return 0;let n=0;for(const y of E)if(y!==e&&y.an&&y.x?.o&&!y.alt&&!y.doppel&&!/^Vielleicht/.test(y.hin)&&Math.sign(y.b)===Math.sign(e.b)&&KERN.gleicherHaendler(e.h,y.h)){setze(y,u,true,T,einst,konto);if(y.art==="pruefen")y.art="neu";n++}return n}
-const paare=E=>[...(E.weg||[]).filter(()=>E.some(e=>e.an)).map(x=>[x,null]),...paareNeu(E)];
+const paare=E=>[...(E.weg||[]).filter(()=>E.some(e=>e.an)).map(x=>[x,null]),...(E.um||[]).map(x=>[x,{...x,u:"Eigenes Konto",o:false}]),...paareNeu(E)];
 /* Herkunft bleibt vermerkt (a), auch wenn der Text später geändert wird: daran erkennt ein späterer Bericht die Zahlung */
-const paareNeu=E=>E.filter(e=>e.an&&e.x).map(e=>e.pp||e.karte?{...e,x:{...e.x,a:e.pp?"paypal":"kreditkarte"}}:e).flatMap(e=>e.alt?[[e.alt,null],[null,e.x]]:[[null,e.x]]);
+const paareNeu=E=>E.filter(e=>e.an&&e.x).map(e=>e.pp||e.karte||e.scalable||e.selbst?{...e,x:{...e.x,a:e.pp?"paypal":e.karte?"kreditkarte":e.scalable?"scalable":"eigen"}}:e).flatMap(e=>e.alt?[[e.alt,null],[null,e.x]]:[[null,e.x]]);
 return{liesDkb,liesTr,liesSc,liesKarte,liesPdf,liesPaypal,ordne,setze,uebertrage,gleich,andere,paare,merkeBericht,worte};
 })();
 if(typeof module!=="undefined")module.exports=AUSZUG;
