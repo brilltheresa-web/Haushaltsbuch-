@@ -46,7 +46,7 @@ const FARBEN={essen:"Grün",lim:"Limette",abo:"Gelb",frei:"Orange",shop:"Koralle
 const SYMBOLE={besteck:"Besteck",korb:"Einkaufswagen",brot:"Brot",cafe:"Tasse",haus:"Haus",werkzeug:"Werkzeug",pflanze:"Pflanze",schild:"Schild",herz:"Herz",kind:"Kind",pfote:"Haustier",flug:"Reise",auto:"Auto",rad:"Fahrrad",ball:"Sport",kamera:"Kamera",musik:"Musik",buch:"Buch",tasche:"Tasche",geschenk:"Geschenk",handy:"Handy",schein:"Geld",tausch:"Tausch",stern:"Stern",glas:"Glas",bank:"Bank"};
 /* Gehalt trägt die Sparquoten, Offen die Prüfliste */
 const FEST=new Set(["Gehalt","Offen"]),SCHNELLMAX=7;
-const EINST0={fix:[],raten:[],aufteilung:[],berichte:[],draussen:[],regeln:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
+const EINST0={kontostand:null,fix:[],raten:[],aufteilung:[],berichte:[],draussen:[],regeln:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
 const FORMAT="haushaltsbuch",VERSION=1;
 class Fehler extends Error{}
 const sum=l=>l.reduce((a,x)=>a+x,0),kopie=x=>JSON.parse(JSON.stringify(x));
@@ -178,6 +178,24 @@ function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat
  for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
  const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
  return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
+/* Das Girokonto 1:1 wie bei der Bank: jede Bewegung am Buchungstag mit vollem Betrag, auch Umbuchungen, Bargeld und nicht Übernommenes. Nichts Geschätztes.
+   einst.kontostand = {k: Konto, d: Tag, b: Stand am Ende dieses Tages, vor: der Eintrag davor {d, b} oder null}. Davor rechnet die App zurück, danach weiter.
+   Was am Stichtag oder früher gebucht ist, steckt im Stand schon drin, auch wenn es erst später in die App kommt */
+const kontoName=(einst,bs=[])=>{const k=einst.kontostand?.k||Object.values(einst.auszug||{}).find(k=>k!=="Gemeinschaftskonto");if(k)return k;const z={};for(const x of bs)if(x.k&&!["Bar","PayPal","Gemeinschaftskonto"].includes(x.k))z[x.k]=(z[x.k]||0)+1;return Object.entries(z).sort((a,b)=>b[1]-a[1])[0]?.[0]||null};
+function bewegungen(B,bs,einst,k){const ids=new Set(bs.map(x=>x.id));return[...bs.filter(x=>x.k===k&&x.g).map(x=>({d:x.d,b:unter(B,x.u).art==="ein"?x.g:-x.g,t:x.t,x})),...(einst.draussen||[]).filter(x=>x.k===k&&!ids.has(x.id)).map(x=>({d:x.d,b:x.b,t:x.t}))]}
+const standAm=(l,s,d)=>!s?null:d>=s.d?s.b+sum(l.filter(y=>y.d>s.d&&y.d<=d).map(y=>y.b)):s.b-sum(l.filter(y=>y.d>d&&y.d<=s.d).map(y=>y.b));
+/* Neuer Eintrag: der jüngste gilt, der davor bleibt zur Kontrolle. Derselbe Tag wird berichtigt */
+function setzeStand(einst,k,d,b){const e=ganz(einst),a=e.kontostand?.k===k?e.kontostand:null,[n,v]=[{d,b},a&&{d:a.d,b:a.b},a?.vor].filter((x,i)=>x&&(!i||x.d!==d)).sort((x,y)=>x.d<y.d?1:-1);e.kontostand={k,d:n.d,b:n.b,vor:v||null};return e}
+/* So viel liegt der letzte Eintrag über dem, was die App vom Eintrag davor weitergerechnet hätte */
+const abweichung=(l,s)=>s?.vor?s.b-standAm(l,s.vor,s.d):0;
+/* Ein Monat auf dem Konto. frei (nur laufender Monat): Kontostand ohne ausstehende regelmäßige Zahlungen und ohne Gehalt, das für den Folgemonat zählt */
+function kontomonat(B,bs,einst,F,m,heute){const k=kontoName(einst,bs);if(!k)return null;const l=bewegungen(B,bs,einst,k),s=einst.kontostand,im=l.filter(y=>y.d.startsWith(m)),ein=sum(im.filter(y=>y.b>0).map(y=>y.b)),aus=-sum(im.filter(y=>y.b<0).map(y=>y.b)),
+  stand=standAm(l,s,m+"-31"),lauf=m===heute.slice(0,7),r={k,l:im,ein,aus,diff:ein-aus,stand,anfang:stand===null?null:stand-ein+aus,abw:abweichung(l,s),bis:l.reduce((a,y)=>y.d>a?y.d:a,"")};
+ if(!lauf||stand===null)return r;
+ const f=frei(B,bs,F,m,heute),offen=sum(f.aus.filter(p=>p.e.r===1).map(p=>Math.max(0,p.w-sum(p.e.l.filter(x=>monatVon(x)===m).map(x=>Math.abs(mein(x))))))),
+  gehalt=sum(im.filter(y=>y.x?.u==="Gehalt"&&monatVon(y.x)>m).map(y=>y.b));
+ return{...r,offen,gehalt,frei:stand-offen-gehalt}}
+const standOk=s=>s==null||typeof s==="object"&&typeof s.k==="string"&&[s,s.vor].every((x,i)=>i&&x==null||istTag(x.d)&&Number.isSafeInteger(x.b));
 /* Sparplan: Ziele mit ihren Kategorien, alles Übrige der Gruppe Sparen heißt rest */
 const SPARZIELE=[["etf",["Wertpapiere & ETF"]],["vwl",["ETFs VWL"]],["rente",["Altersvorsorge"]],["tag",["Tagesgeld & Festgeld","Sparkonto"]]],sparziel=u=>SPARZIELE.find(([,l])=>l.includes(u))?.[0]||"rest";
 /* einst.raten: von Hand eingetragene Raten, die auf keinem eingelesenen Konto stehen, z. B. VWL vom Arbeitgeber: {id, u, n: Name, g: je Monat, ab, bis: Monate, bis null = läuft weiter}.
@@ -299,7 +317,7 @@ function lies(text){
  if(j?.format!==FORMAT||!Array.isArray(j.buchungen))throw new Fehler("Das ist keine Sicherungsdatei dieser App.");
  if(j.version!==VERSION)throw new Fehler("Diese Datei stammt aus einer anderen Version der App.");
  const e={...kopie(EINST0),stufe:1,...(j.einst||{})},ob=x=>x&&typeof x==="object"&&!Array.isArray(x),txt=l=>Array.isArray(l)&&l.every(x=>typeof x==="string");
- if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!draussenOk(e)||!ratenOk(e.raten)||!aufteilungOk(e.aufteilung)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
+ if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!standOk(e.kontostand)||!draussenOk(e)||!ratenOk(e.raten)||!aufteilungOk(e.aufteilung)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
  const H=hebe(e,j.buchungen.map(buchung)),B=baum(H.einst),bs=H.buchungen,ids=new Set(bs.map(x=>x.id));
  if(ids.size!==bs.length)throw new Fehler("Die Datei enthält doppelte Kennungen.");
  const x=bs.find(x=>!B.U.has(x.u));if(x)throw new Fehler(`Unbekannte Kategorie in der Datei: ${x.u}`);
@@ -314,7 +332,7 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  if(leer)for(const f of["ort","folge","aussehen","schnell","namen","aus"])e[f]=kopie(neu[f]);
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
- for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.raten.length)e.raten=neu.raten||[];if(!e.aufteilung.length)e.aufteilung=neu.aufteilung||[];if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,sparplan,sparziel,aufteilungFuer,SPARZIELE,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+ for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.kontostand)e.kontostand=neu.kontostand||null;if(!e.raten.length)e.raten=neu.raten||[];if(!e.aufteilung.length)e.aufteilung=neu.aufteilung||[];if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,bewegungen,standAm,setzeStand,abweichung,kontoName,kontomonat,sparplan,sparziel,aufteilungFuer,SPARZIELE,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;

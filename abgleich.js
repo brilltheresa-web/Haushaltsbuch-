@@ -49,7 +49,9 @@ function pruefe(aus,bs,einst,konto,stand,heute){
  const w=new Map([...f.ein,...f.aus].map(p=>[p.e,p.w]));
  for(const e of F.l){const s=sum(e.l.filter(x=>monatVon(x)===m).map(x=>Math.abs(mein(x)))),b=-e.f*((w.get(e)||0)-s);dazu(e.r>1?"anteilig":e.f>0?"erwartet":"ausstehend",b,e.x.t,"",null)}
  const anfang=stand-bewegt;
- return{m,bis,m1,luecke:aus.von>m1,zeilen:Z.length,fehlt,draussen:weg,anders,doppelt,nurApp,betrag,frei:f.rest,anfang,stand,posten:[...posten.values()].filter(p=>p.b||p.l.length),
+ /* Eingänge minus Ausgänge im Zeitraum des Auszugs: laut Bank und laut App. Zugeordnete Buchungen zählen mit, auch wenn ihr Tag knapp davor oder danach liegt */
+ const diff=sum(Z.map(z=>z.b)),da=new Set(G.flatMap(g=>g.x).filter(x=>x.k===konto&&!drin(x)).map(x=>x.id)),app=sum(KERN.bewegungen(T,bs,einst,konto).filter(y=>drin(y)||da.has(y.x?.id)).map(y=>y.b));
+ return{m,bis,m1,luecke:aus.von>m1,zeilen:Z.length,fehlt,draussen:weg,anders,doppelt,nurApp,betrag,frei:f.rest,anfang,diff,app,stand,posten:[...posten.values()].filter(p=>p.b||p.l.length),
   /* geht immer auf, sonst ist die Rechnung selbst falsch */offen:stand-f.rest-anfang-sum([...posten.values()].map(p=>p.b))}}
 return{pruefe}})();
 if(typeof module!=="undefined")module.exports=ABGLEICH;

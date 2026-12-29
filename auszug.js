@@ -255,6 +255,9 @@ const herkunft=e=>e.pp?"paypal":e.karte?"kreditkarte":e.scalable?"scalable":e.se
 /* Einstellungen nach dem Einlesen: nicht Übernommenes bleibt mit Grund sichtbar, Freigaben gelten künftig für denselben Empfänger */
 function merkeDraussen(einst,aus,E,konto){const ids=new Set(aus.ums.map(u=>u.id)),alt=new Map((einst.draussen||[]).map(x=>[x.id,x]));let e=einst;
  const neu=E.filter(q=>!q.an&&q.x&&(q.art==="umbuchung"||q.doppel||q.weg)).map(q=>({id:q.u.id,d:q.u.d,b:q.b,n:q.u.name,t:q.x.t,k:konto,h:q.art==="umbuchung"||q.doppel?q.hin:"Von dir weggelassen",a:herkunft(q),da:!!q.da,nur:!!q.doppel||!KERN.merkbar(q.u.name),ok:!!q.weg||!!alt.get(q.u.id)?.ok}));
+ /* Löst ein PayPal- oder Kartenbericht eine Abbuchung ab, bleibt sie als Bewegung des Bankkontos vermerkt */
+ const T=KERN.baum(einst),ab=E.some(q=>q.an)?[...(E.weg||[]),...E.filter(q=>q.an&&q.abl).map(q=>q.abl.x)]:[];
+ for(const x of ab)if(!alt.has(x.id))neu.push({id:x.id,d:x.d,b:T.U.get(x.u)?.art==="ein"?x.g:-x.g,n:x.t,t:x.t,k:x.k,h:`Einkäufe stehen beim Konto ${konto}`,a:x.a||"",da:true,nur:true,ok:false});
  for(const q of E)if(q.an&&q.x&&q.art==="umbuchung"&&!q.da)e=KERN.merkeRegel({...e,regeln:e.regeln||[]},q.u.name,Math.sign(q.b),q.x.u);
  return{...e,draussen:[...[...alt.values()].filter(x=>!ids.has(x.id)),...neu]}}
 /* Herkunft bleibt vermerkt (a), auch wenn der Text später geändert wird: daran erkennt ein späterer Bericht die Zahlung */
