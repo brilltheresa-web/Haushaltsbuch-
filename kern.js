@@ -15,7 +15,9 @@ const GRUND=[
 ["Auslagen","ausl","tausch",["Dienstreisen","Eltern","Freunde & Familie"]],
 ["Unklar","unk","frage",["Offen"]],
 ["Einnahmen","ein","eingang",["Gehalt","Steuererstattung","Zinsen & Kapitalerträge","Verkäufe","Staatliche Leistungen","Mieteinnahmen","Geldgeschenke","Sonstiger Eingang"],"ein"],
-["Sparen","spar","spar",["Wertpapiere & ETF","Kredittilgung","Tagesgeld & Festgeld","Altersvorsorge","Bausparen"],"spar"]];
+["Sparen","spar","spar",["Wertpapiere & ETF","Kredittilgung","Tagesgeld & Festgeld","Altersvorsorge","Bausparen","Sparkonto"],"spar"],
+/* Geld, das nur den Ort wechselt: sichtbar, zählt aber in keiner Summe */
+["Umbuchungen","unk","tausch",["Eigenes Konto","Bargeld abgehoben"],"um"]];
 /* Stufe 1 -> 2: alte Gruppen und Unterkategorien. Die erste neue gilt, die weiteren nur, wenn ein Händlermuster dafür spricht */
 const GRUPPE_ALT={"Essen & Trinken":"Lebenshaltung",Versicherungen:"Versicherung","Gesundheit & Pflege":"Gesundheit & Wellness",Freizeit:"Freizeit & Soziales",Shopping:"Shopping & Unterhaltung","Abos & Handy":"Shopping & Unterhaltung",Bargeld:"Bank & Gebühren"};
 const REISEN=["Sonstige Reisekosten","Flug & Transport","Hotel & Unterkunft","Essen auf Reisen","Aktivitäten & Eintritt","Einkäufe auf Reisen"];
@@ -144,7 +146,7 @@ const ALLTAG=new Set(["Lebensmittel & Getränke","Bäcker","Kantine","Drogerie",
 const mz=m=>+m.slice(0,4)*12+ +m.slice(5,7)-1,mitte=l=>[...l].sort((a,b)=>a-b)[l.length>>1],nahe=(a,g,q=.15)=>Math.abs(a-g)<=q*g;
 const regelGilt=(r,h,f,b)=>r.f===f&&gleicherHaendler(haendler(r.t),h)&&(r.g==null||nahe(b,r.g,online(r.t)?.02:.15));
 /* Einnahme mit Zufluss oder Ausgabe/Sparen mit Abfluss; Erstattungen und ungeklärte Eingänge sind nie regelmäßig */
-const festbar=(B,x)=>!ungeklaert(x)&&mein(x)!==0&&fluss1(B,x)===(unter(B,x.u).art==="ein"?1:-1);
+const festbar=(B,x)=>!ungeklaert(x)&&!neutral(B,x)&&mein(x)!==0&&fluss1(B,x)===(unter(B,x.u).art==="ein"?1:-1);
 const jeMonat=l=>{const m=new Map();for(const x of l)m.set(mz(monatVon(x)),(m.get(mz(monatVon(x)))||0)+Math.abs(mein(x)));return[...m].sort((a,b)=>a[0]-b[0])};
 function abstand(l){const m=jeMonat(l).map(x=>x[0]);if(m.length<3||l.length>1.25*m.length)return 0;const v=l.map(x=>Math.abs(mein(x)));if(Math.max(...v)>1.6*Math.min(...v))return 0;
  if(m.length>=.8*(m.at(-1)-m[0]+1))return 1;const d=m[1]-m[0];return(d===3||d===6)&&m.every((x,i)=>!i||x-m[i-1]===d)?d:0}
@@ -173,7 +175,7 @@ function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat
   else if(e.x.u==="Gehalt"&&!da.length&&m===ersterMonat(bs,heute)){const n=e.l.filter(x=>mz(monatVon(x))===z+1);if(n.length){w=sum(n.map(mein));offen=true}}
   else if(!lauf)w=s;else if(da.length)w=e.mehrfach&&e.aktiv?Math.max(s,e.typ):s;else if(e.aktiv){w=e.typ;offen=true}
   if(w)(e.f>0?ein:aus).push({e,w:Math.round(w),offen})}
- for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
+ for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
  const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
  return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
 /* Festlegung für die Zahlungen wie x; ersetzt frühere, die dasselbe meinen. r=null: wieder selbst erkennen */
@@ -229,10 +231,12 @@ const imMonat=(bs,p)=>bs.filter(x=>monatVon(x).startsWith(p)),ersterMonat=(bs,he
 function monate(p,erster,heute){const a=p.length===7?[p]:Array.from({length:12},(_,i)=>`${p}-${String(i+1).padStart(2,"0")}`);return a.filter(m=>m>=erster&&m<=heute.slice(0,7))}
 /* Geldeingang, von dem noch niemand gesagt hat, was er war: weder Einnahme noch Abzug von den Ausgaben */
 const ungeklaert=x=>x.u==="Offen"&&x.g<0;
+const neutral=(B,x)=>unter(B,x.u).art==="um";
 function periode(B,bs,p,heute){
  const eing={n:0,s:0},ein={},spar={},kat={};let E=0,A=0,S=0;const erster=bs.length?bs.reduce((a,x)=>x.d<a?x.d:a,"9999").slice(0,7):heute.slice(0,7),mit=new Set();
  for(const x of imMonat(bs,p)){const c=unter(B,x.u),b=mein(x);
   if(ungeklaert(x)){eing.n++;eing.s-=b;continue}
+  if(c.art==="um")continue;
   if(c.art==="ein"){E+=b;ein[x.u]=(ein[x.u]||0)+b;if(x.u==="Gehalt")mit.add(monatVon(x))}
   else if(c.art==="spar"){S+=b;spar[x.u]=(spar[x.u]||0)+b}
   else{A+=b;const k=kat[c.h]??={s:0,u:{}};k.s+=b;k.u[x.u]=(k.u[x.u]||0)+b}}
@@ -282,6 +286,6 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
  for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.berichte.length)e.berichte=neu.berichte||[];e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,neutral,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
