@@ -44,7 +44,7 @@ const FARBEN={essen:"Grün",lim:"Limette",abo:"Gelb",frei:"Orange",shop:"Koralle
 const SYMBOLE={besteck:"Besteck",korb:"Einkaufswagen",brot:"Brot",cafe:"Tasse",haus:"Haus",werkzeug:"Werkzeug",pflanze:"Pflanze",schild:"Schild",herz:"Herz",kind:"Kind",pfote:"Haustier",flug:"Reise",auto:"Auto",rad:"Fahrrad",ball:"Sport",kamera:"Kamera",musik:"Musik",buch:"Buch",tasche:"Tasche",geschenk:"Geschenk",handy:"Handy",schein:"Geld",tausch:"Tausch",stern:"Stern",glas:"Glas",bank:"Bank"};
 /* Gehalt trägt die Sparquoten, Offen die Prüfliste */
 const FEST=new Set(["Gehalt","Offen"]),SCHNELLMAX=7;
-const EINST0={fix:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
+const EINST0={fix:[],berichte:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
 const FORMAT="haushaltsbuch",VERSION=1;
 class Fehler extends Error{}
 const sum=l=>l.reduce((a,x)=>a+x,0),kopie=x=>JSON.parse(JSON.stringify(x));
@@ -55,10 +55,10 @@ const passt=(l,t,nur)=>l.find(([re,u])=>(!nur||nur.includes(u))&&re.test(t))?.[1
 /* Wörter eines Buchungstextes ohne Füllwörter und Nummern */
 const FUELL=new Set("und gmbh mbh der die das von vom fur bei ihr ihre visa debit debitk debitkartenumsatz zahl system ecom eur www com deutschland niederlassung europe sarl cie sca kundennummer rechnung bit".split(" "));
 const worte=t=>new Set(norm(t).split(/[^a-z0-9]+/).filter(w=>w.length>2&&!/\d{3}/.test(w)&&!/^\d+$/.test(w)&&!(w.length>7&&/\d/.test(w))&&!FUELL.has(w)));
-/* Woran ein Händler wiedererkannt wird. Kartenzahlungen heißen „HÄNDLER/ORT“: der Ort zählt nicht, ebenso Zahlungsdienst und Monat */
+/* Woran ein Händler wiedererkannt wird. „PayPal“ ohne Händler gehört zu niemandem. Kartenzahlungen heißen „HÄNDLER/ORT“: der Ort zählt nicht, ebenso Zahlungsdienst und Monat */
 const KARTENTEXT=/^[^\s/]+\/\S/,EGAL=new Set("sumup zettle paypal januar februar marz april mai juni juli august september oktober november dezember".split(" "));
 function haendler(name,zweck=""){let s=String(name).trim(),ort=new Set();if(KARTENTEXT.test(s)){const i=s.indexOf("/");ort=worte(s.slice(i+1));s=s.slice(0,i)}
- const alle=[...worte(s)],w=alle.filter(x=>!EGAL.has(x)&&!ort.has(x)),r=new Set(w.length?w:alle.length?alle:s?[norm(s)]:[]);for(const x of worte(zweck))if(!EGAL.has(x))r.add(x);return r}
+ const alle=[...worte(s)],w=alle.filter(x=>!EGAL.has(x)&&!ort.has(x));if(!w.length&&alle.length===1&&alle[0]==="paypal"&&!worte(zweck).size)return new Set();const r=new Set(w.length?w:alle.length?alle:s?[norm(s)]:[]);for(const x of worte(zweck))if(!EGAL.has(x))r.add(x);return r}
 const gleicherHaendler=(a,b)=>{let n=0;for(const w of a)if(b.has(w))n++;return n>0&&n/(a.size+b.size-n)>=.75};
 
 const nachFolge=(l,f=[])=>[...f.filter((x,i)=>l.includes(x)&&f.indexOf(x)===i),...l.filter(x=>!f.includes(x))];
@@ -116,7 +116,9 @@ function hebe(einst,bs){const e={...ganz(einst),stufe:einst.stufe||1};if(e.stufe
    Fluss: negativ, wenn Geld abging; nur gleiche Richtung wird übernommen, eine Rückzahlung ist kein Einkauf */
 const fluss1=(B,x)=>Math.sign(unter(B,x.u).art==="ein"?x.g:-x.g);
 const mitKat=(B,x,u,o=false)=>({...x,u,o,g:(unter(B,x.u).art==="ein")!==(unter(B,u).art==="ein")?-x.g:x.g});
-const online=t=>{const n=norm(t),i=n.search(ONLINE);return i===0||i>0&&KARTENTEXT.test(t)};
+/* „PayPal: Händler“ zählt wie der Händler selbst */
+const ohnePp=t=>norm(t).replace(/^paypal: /,"");
+const online=t=>{const n=ohnePp(t),i=n.search(ONLINE);return i===0||i>0&&KARTENTEXT.test(t)};
 /* übrige Buchungen desselben Händlers */
 function vomHaendler(B,bs,x){if(x.hand||online(x.t))return[];const h=haendler(x.t),f=fluss1(B,x);return bs.filter(y=>y.id!==x.id&&!y.hand&&fluss1(B,y)===f&&!online(y.t)&&gleicherHaendler(h,haendler(y.t)))}
 /* Entscheidung für x auf alle noch unsicheren Buchungen desselben Händlers übertragen; Paare zum Schreiben */
@@ -127,7 +129,7 @@ function gelernt(B,l,h,f){const je={};let n=0;for(const y of l)if(y.f===f&&gleic
  const[u,z]=Object.entries(je).sort((a,b)=>b[1]-a[1])[0]||[];return u&&z>=.8*n&&u!=="Barauszahlung"&&!["Reisen","Auslagen"].includes(B.U.get(u).h)&&!B.U.get(u).aus?u:null}
 /* Unsichere Buchungen selbst einsortieren: Online-Händler, dann gelernt, dann bekannte Händler. Was nur vermutet ist, bleibt zu prüfen */
 function sortiereEin(B,bs){const l=lernbar(B,bs),da=u=>u&&B.U.has(u)&&!B.U.get(u).aus,r=[];
- for(const x of bs){if(!x.o||x.hand)continue;const f=fluss1(B,x),t=norm(x.t);let u=online(x.t)?"Online-Einkauf":gelernt(B,l,haendler(x.t),f),o=false;
+ for(const x of bs){if(!x.o||x.hand)continue;const f=fluss1(B,x),t=ohnePp(x.t);let u=online(x.t)?"Online-Einkauf":gelernt(B,l,haendler(x.t),f),o=false;
   if(!da(u)&&x.u==="Offen"&&f<0){const m=HAENDLER.find(([re,k])=>re.test(t)&&da(k));u=m?m[1]:passt(VERMUTUNG,t);o=!m||B.U.get(u).h==="Reisen"||!(KARTENTEXT.test(x.t)||t.search(m[0])===0)}
   if(da(u))r.push([x,mitKat(B,x,u,o)])}
  return r}
@@ -264,7 +266,7 @@ function lies(text){
  if(j?.format!==FORMAT||!Array.isArray(j.buchungen))throw new Fehler("Das ist keine Sicherungsdatei dieser App.");
  if(j.version!==VERSION)throw new Fehler("Diese Datei stammt aus einer anderen Version der App.");
  const e={...kopie(EINST0),stufe:1,...(j.einst||{})},ob=x=>x&&typeof x==="object"&&!Array.isArray(x),txt=l=>Array.isArray(l)&&l.every(x=>typeof x==="string");
- if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
+ if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
  const H=hebe(e,j.buchungen.map(buchung)),B=baum(H.einst),bs=H.buchungen,ids=new Set(bs.map(x=>x.id));
  if(ids.size!==bs.length)throw new Fehler("Die Datei enthält doppelte Kennungen.");
  const x=bs.find(x=>!B.U.has(x.u));if(x)throw new Fehler(`Unbekannte Kategorie in der Datei: ${x.u}`);
@@ -279,7 +281,7 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  if(leer)for(const f of["ort","folge","aussehen","schnell","namen","aus"])e[f]=kopie(neu[f]);
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
- for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];e.auszug={...neu.auszug,...e.auszug};return e}
+ for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.berichte.length)e.berichte=neu.berichte||[];e.auszug={...neu.auszug,...e.auszug};return e}
 return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,frei,legeFest,online,ungeklaert,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
