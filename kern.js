@@ -218,16 +218,16 @@ const istMonat=m=>typeof m==="string"&&istTag(m+"-01"),ratenOk=l=>Array.isArray(
 /* einst.aufteilung: wie viel der Überweisungen aufs eigene Konto (Sparkonto) in ETFs geht, der Rest ist Tagesgeld: {ab: Monat, g: Betrag im Monat}. Es gilt der jüngste Eintrag bis zum Monat.
    Geteilt wird die Monatssumme, höchstens bis zu ihrer Höhe. Die Gesamtsumme ändert sich nie */
 const aufteilungOk=l=>Array.isArray(l)&&l.every(a=>a&&istMonat(a.ab)&&Number.isSafeInteger(a.g)&&a.g>=0),aufteilungFuer=(l,m)=>l.reduce((a,x)=>x.ab<=m&&(!a||x.ab>a.ab)?x:a,null);
-/* einst.toepfe: Stand und Raten je Topf, von Hand gepflegt: {n: Name oder "", raten: [{ab: Tag der ersten Zahlung, g}], stand: {d, b} oder null}. Unabhängig von den Buchungen.
+/* einst.toepfe: Stand und Raten je Topf, von Hand gepflegt: {n: Name oder "", raten: [{ab: Tag der ersten Zahlung, g}], stand: {d, b} oder null, ab: Abzüge, z. B. Gebühren, die nie investiert wurden (freiwillig)}. Unabhängig von den Buchungen.
    Hat die Rente keinen eigenen Stand, liegt sie auf dem Tagesgeld: ihr Betrag ist die Summe der Raten, beim Tagesgeld bleibt der Rest */
-const TOEPFE=["rente","etf","vwl","tag"],toepfeOk=t=>t&&typeof t==="object"&&!Array.isArray(t)&&Object.entries(t).every(([k,x])=>TOEPFE.includes(k)&&(x===null||typeof x==="object"&&typeof x.n==="string"&&Array.isArray(x.raten)&&x.raten.every(r=>r&&istTag(r.ab)&&Number.isSafeInteger(r.g)&&r.g>=0)&&(x.stand===null||x.stand&&istTag(x.stand.d)&&Number.isSafeInteger(x.stand.b))));
+const TOEPFE=["rente","etf","vwl","tag"],toepfeOk=t=>t&&typeof t==="object"&&!Array.isArray(t)&&Object.entries(t).every(([k,x])=>TOEPFE.includes(k)&&(x===null||typeof x==="object"&&typeof x.n==="string"&&Array.isArray(x.raten)&&x.raten.every(r=>r&&istTag(r.ab)&&Number.isSafeInteger(r.g)&&r.g>=0)&&(x.stand===null||x.stand&&istTag(x.stand.d)&&Number.isSafeInteger(x.stand.b))&&(x.ab==null||Number.isSafeInteger(x.ab)&&x.ab>=0)));
 const ratenFolge=l=>[...l].sort((a,b)=>a.ab<b.ab?-1:1);
 /* eingezahlt bis einschließlich Tag d: eine Zahlung je Monat am Tag des Beginns, in kürzeren Monaten am letzten. Ab dem Monat einer neuen Rate gilt nur noch diese */
 function eingezahlt(raten,d){const l=ratenFolge(raten),letzter=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)).getUTCDate();let s=0;
  l.forEach((r,i)=>{if(r.ab>d)return;const tag=Math.min(+r.ab.slice(8),letzter);let bis=mz(d)-(+d.slice(8)<tag?1:0);if(l[i+1])bis=Math.min(bis,mz(l[i+1].ab)-1);s+=Math.max(0,bis-mz(r.ab)+1)*r.g});return s}
 /* Übersicht der Töpfe. w: Betrag, ein: eingezahlt bis zum Stand, rate: heutige Rate, d: Datum des Stands. gesamt zählt jeden Euro einmal */
 function topfstand(einst,heute){const t=einst.toepfe||{},r={},rate=x=>ratenFolge(x.raten).filter(y=>y.ab<=heute).at(-1)?.g||0;
- for(const k of TOEPFE){const x=t[k];if(!x||!x.raten.length&&!x.stand)continue;const d=x.stand?.d||(k==="rente"&&t.tag?.stand?.d)||heute,ein=eingezahlt(x.raten,d);r[k]={n:x.n,w:x.stand?x.stand.b:ein,ein,rate:rate(x),d:x.stand?.d||null,raten:ratenFolge(x.raten)}}
+ for(const k of TOEPFE){const x=t[k];if(!x||!x.raten.length&&!x.stand)continue;const d=x.stand?.d||(k==="rente"&&t.tag?.stand?.d)||heute,ein=Math.max(0,eingezahlt(x.raten,d)-(x.ab||0));r[k]={n:x.n,w:x.stand?x.stand.b:ein,ein,plus:x.stand&&x.raten.length&&(k==="etf"||k==="vwl")?x.stand.b-ein:null,rate:rate(x),d:x.stand?.d||null,raten:ratenFolge(x.raten)}}
  if(r.tag&&t.tag.stand&&r.rente&&!t.rente.stand){r.rente.auf=true;r.tag.voll=r.tag.w;r.tag.w-=r.rente.w}
  const l=TOEPFE.filter(k=>r[k]),aend=l.flatMap(k=>r[k].raten.map((x,i,a)=>({k,ab:x.ab,g:x.g,vor:i?a[i-1].g:null}))).sort((a,b)=>a.ab<b.ab?1:a.ab>b.ab?-1:0);
  return{l,r,aend,gesamt:sum(l.map(k=>r[k].w)),rate:sum(l.map(k=>r[k].rate))}}
