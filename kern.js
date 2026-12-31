@@ -225,7 +225,7 @@ const aufteilungOk=l=>Array.isArray(l)&&l.every(a=>a&&istMonat(a.ab)&&Number.isS
 /* einst.toepfe: Stand und Raten je Topf, von Hand gepflegt: {n: Name oder "", raten: [{ab: Tag der ersten Zahlung, g}], stand: {d, b} oder null, ab: Abzüge, z. B. Gebühren, die nie investiert wurden (freiwillig)}. Unabhängig von den Buchungen.
    Hat die Rente keinen eigenen Stand, liegt sie auf dem Tagesgeld: ihr Betrag ist die Summe der Raten, beim Tagesgeld bleibt der Rest.
    rente.etf (freiwillig) sind Raten wie raten, die in den ETFs stecken: Teil der ETF-Raten, nicht zusätzlich. Dann zählt die Rente nur das Eingezahlte, Gewinne bleiben bei den ETFs.
-   kredit ist für eine Sonderzahlung auf dem Tagesgeld beiseitegelegt */
+   kredit ist für eine Sondertilgung auf dem Tagesgeld beiseitegelegt */
 const ratenGut=l=>Array.isArray(l)&&l.every(r=>r&&istTag(r.ab)&&Number.isSafeInteger(r.g)&&r.g>=0);
 const TOEPFE=["rente","etf","vwl","tag","kredit"],toepfeOk=t=>t&&typeof t==="object"&&!Array.isArray(t)&&Object.entries(t).every(([k,x])=>TOEPFE.includes(k)&&(x===null||typeof x==="object"&&typeof x.n==="string"&&ratenGut(x.raten)&&(x.etf==null||k==="rente"&&ratenGut(x.etf))&&(x.stand===null||x.stand&&istTag(x.stand.d)&&Number.isSafeInteger(x.stand.b))&&(x.ab==null||Number.isSafeInteger(x.ab)&&x.ab>=0)));
 const ratenFolge=l=>[...l].sort((a,b)=>a.ab<b.ab?-1:1);
