@@ -46,7 +46,7 @@ const FARBEN={essen:"Grün",lim:"Limette",abo:"Gelb",frei:"Orange",shop:"Koralle
 const SYMBOLE={besteck:"Besteck",korb:"Einkaufswagen",brot:"Brot",cafe:"Tasse",haus:"Haus",werkzeug:"Werkzeug",pflanze:"Pflanze",schild:"Schild",herz:"Herz",kind:"Kind",pfote:"Haustier",flug:"Reise",auto:"Auto",rad:"Fahrrad",ball:"Sport",kamera:"Kamera",musik:"Musik",buch:"Buch",tasche:"Tasche",geschenk:"Geschenk",handy:"Handy",schein:"Geld",tausch:"Tausch",stern:"Stern",glas:"Glas",bank:"Bank"};
 /* Gehalt trägt die Sparquoten, Offen die Prüfliste */
 const FEST=new Set(["Gehalt","Offen"]),SCHNELLMAX=7;
-const EINST0={kontostand:null,auszuege:[],fix:[],raten:[],aufteilung:[],berichte:[],draussen:[],regeln:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
+const EINST0={kontostand:null,auszuege:[],fix:[],raten:[],aufteilung:[],toepfe:{rente:null,etf:null,vwl:null,tag:null},berichte:[],draussen:[],regeln:[],auszug:{},neu:[],gruppen:[],ort:{},folge:{},aussehen:{},stufe:2,schnell:["Kantine","Bäcker","Lebensmittel & Getränke","Restaurant & Café","Drogerie","Parken","Geschenke"],namen:{},aus:[],konten:["Bar","Karte","Giro"],anteile:[],sich:"",sichOrt:"",stand:""};
 const FORMAT="haushaltsbuch",VERSION=1;
 class Fehler extends Error{}
 const sum=l=>l.reduce((a,x)=>a+x,0),kopie=x=>JSON.parse(JSON.stringify(x));
@@ -178,9 +178,12 @@ function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat
  for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
  const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
  return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
-/* Fixkosten einer Periode: was davon wirklich bezahlt ist, je Zahlung und je Gruppe. Ausgaben − s = variable Ausgaben. offen: im laufenden Monat noch ausstehend, zählt nicht mit */
-function fixkosten(B,bs,F,p,heute){const aus=x=>unter(B,x.u).art==="aus",im=new Set(imMonat(bs,p).filter(aus).map(x=>x.id)),kat={},l=F.l.filter(e=>aus(e.x)).map(e=>{const da=e.l.filter(x=>im.has(x.id));for(const x of da){const h=unter(B,x.u).h;kat[h]=(kat[h]||0)+mein(x)}return{e,n:da.length,b:sum(da.map(mein))}});
- return{s:sum(l.map(x=>x.b)),kat,l:l.filter(x=>x.n).sort((a,b)=>b.b-a.b),offen:p===heute.slice(0,7)?frei(B,bs,F,p,heute).aus.filter(x=>x.offen&&aus(x.e.x)).map(x=>({e:x.e,b:x.w})):[]}}
+/* Fixkosten einer Periode: regelmäßige Ausgaben, soweit wirklich bezahlt (aus, je Gruppe in kat), und alles Gesparte (spar, Einzahlungen je Kategorie, Entnahmen mindern sie bis höchstens null). s = beides.
+   Ausgaben − aus = variable Ausgaben. rest: Gespartes, das keiner Zahlung in l zugeordnet ist. offen: im laufenden Monat noch ausstehend, zählt nicht mit */
+const gespart=(B,bs,p)=>{const je={};for(const x of imMonat(bs,p))if(unter(B,x.u).art==="spar")je[x.u]=(je[x.u]||0)+mein(x);return je};
+function fixkosten(B,bs,F,p,heute){const fix=x=>["aus","spar"].includes(unter(B,x.u).art),aus=x=>unter(B,x.u).art==="aus",im=new Set(imMonat(bs,p).filter(fix).map(x=>x.id)),kat={},l=F.l.filter(e=>fix(e.x)).map(e=>{const da=e.l.filter(x=>im.has(x.id));for(const x of da.filter(aus)){const h=unter(B,x.u).h;kat[h]=(kat[h]||0)+mein(x)}return{e,n:da.length,b:sum(da.map(mein))}}).filter(x=>x.n).sort((a,b)=>b.b-a.b);
+ const a=sum(Object.values(kat)),spar=sum(Object.values(gespart(B,bs,p)).map(v=>Math.max(0,v)));
+ return{s:a+spar,aus:a,spar,kat,l,rest:a+spar-sum(l.map(x=>x.b)),offen:p===heute.slice(0,7)?frei(B,bs,F,p,heute).aus.filter(x=>x.offen&&fix(x.e.x)).map(x=>({e:x.e,b:x.w})):[]}}
 /* Das Girokonto 1:1 wie bei der Bank: jede Bewegung am Buchungstag mit vollem Betrag, auch Umbuchungen, Bargeld und nicht Übernommenes. Nichts Geschätztes.
    einst.kontostand = {k: Konto, d: Tag, b: Stand am Ende dieses Tages, vor: der Eintrag davor {d, b} oder null}. Davor rechnet die App zurück, danach weiter.
    Was am Stichtag oder früher gebucht ist, steckt im Stand schon drin, auch wenn es erst später in die App kommt */
@@ -218,6 +221,25 @@ const istMonat=m=>typeof m==="string"&&istTag(m+"-01"),ratenOk=l=>Array.isArray(
 /* einst.aufteilung: wie viel der Überweisungen aufs eigene Konto (Sparkonto) in ETFs geht, der Rest ist Tagesgeld: {ab: Monat, g: Betrag im Monat}. Es gilt der jüngste Eintrag bis zum Monat.
    Geteilt wird die Monatssumme, höchstens bis zu ihrer Höhe. Die Gesamtsumme ändert sich nie */
 const aufteilungOk=l=>Array.isArray(l)&&l.every(a=>a&&istMonat(a.ab)&&Number.isSafeInteger(a.g)&&a.g>=0),aufteilungFuer=(l,m)=>l.reduce((a,x)=>x.ab<=m&&(!a||x.ab>a.ab)?x:a,null);
+/* einst.toepfe: Stand und Raten je Topf, von Hand gepflegt: {n: Name oder "", raten: [{ab: Tag der ersten Zahlung, g}], stand: {d, b} oder null, ab: Abzüge, z. B. Gebühren, die nie investiert wurden (freiwillig)}. Unabhängig von den Buchungen.
+   Hat die Rente keinen eigenen Stand, liegt sie auf dem Tagesgeld: ihr Betrag ist die Summe der Raten, beim Tagesgeld bleibt der Rest */
+const TOEPFE=["rente","etf","vwl","tag"],toepfeOk=t=>t&&typeof t==="object"&&!Array.isArray(t)&&Object.entries(t).every(([k,x])=>TOEPFE.includes(k)&&(x===null||typeof x==="object"&&typeof x.n==="string"&&Array.isArray(x.raten)&&x.raten.every(r=>r&&istTag(r.ab)&&Number.isSafeInteger(r.g)&&r.g>=0)&&(x.stand===null||x.stand&&istTag(x.stand.d)&&Number.isSafeInteger(x.stand.b))&&(x.ab==null||Number.isSafeInteger(x.ab)&&x.ab>=0)));
+const ratenFolge=l=>[...l].sort((a,b)=>a.ab<b.ab?-1:1);
+/* eingezahlt bis einschließlich Tag d: eine Zahlung je Monat am Tag des Beginns, in kürzeren Monaten am letzten. Ab dem Monat einer neuen Rate gilt nur noch diese */
+function eingezahlt(raten,d){const l=ratenFolge(raten),letzter=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)).getUTCDate();let s=0;
+ l.forEach((r,i)=>{if(r.ab>d)return;const tag=Math.min(+r.ab.slice(8),letzter);let bis=mz(d)-(+d.slice(8)<tag?1:0);if(l[i+1])bis=Math.min(bis,mz(l[i+1].ab)-1);s+=Math.max(0,bis-mz(r.ab)+1)*r.g});return s}
+/* einzelne Zahlungen nach derselben Regel wie eingezahlt, neueste zuerst: l bis einschließlich Tag d, n: die nächste danach oder null */
+function zahlungen(raten,d){const f=ratenFolge(raten),l=[];let n=null;if(!f.length)return{l,n};
+ for(let m=mz(f[0].ab),e=mz(d)+1;m<=e;m++){const r=f.filter(x=>mz(x.ab)<=m).at(-1),j=Math.floor(m/12),letzter=mo=>new Date(Date.UTC(j,mo+1,0)).getUTCDate(),mo=m-j*12,t=`${j}-${String(mo+1).padStart(2,"0")}-${String(Math.min(+r.ab.slice(8),letzter(mo))).padStart(2,"0")}`;if(!r.g)continue;if(t<=d)l.unshift({d:t,g:r.g});else n??={d:t,g:r.g}}
+ return{l,n}}
+/* Übersicht der Töpfe. w: letzter Stand plus alle Raten seitdem, ein: eingezahlt bis heute, plus: Gewinn zum Tag des Stands, rate: heutige Rate, d: Datum des Stands. gesamt zählt jeden Euro einmal */
+function topfstand(einst,heute){const t=einst.toepfe||{},r={},rate=x=>ratenFolge(x.raten).filter(y=>y.ab<=heute).at(-1)?.g||0;
+ for(const k of TOEPFE){const x=t[k];if(!x||!x.raten.length&&!x.stand)continue;const zu=d=>Math.max(0,eingezahlt(x.raten,d)-(x.ab||0)),ein=zu(heute),seit=x.stand?ein-zu(x.stand.d):0;r[k]={n:x.n,w:x.stand?x.stand.b+seit:ein,ein,plus:x.stand&&x.raten.length&&(k==="etf"||k==="vwl")?x.stand.b+seit-ein:null,rate:rate(x),d:x.stand?.d||null,raten:ratenFolge(x.raten)}}
+ if(r.tag&&t.tag.stand&&r.rente&&!t.rente.stand){r.rente.auf=true;r.tag.voll=r.tag.w+=r.rente.w-eingezahlt(t.rente.raten,t.tag.stand.d);r.tag.w-=r.rente.w}
+ const l=TOEPFE.filter(k=>r[k]),aend=l.flatMap(k=>r[k].raten.map((x,i,a)=>({k,ab:x.ab,g:x.g,vor:i?a[i-1].g:null}))).sort((a,b)=>a.ab<b.ab?1:a.ab>b.ab?-1:0);
+ return{l,r,aend,gesamt:sum(l.map(k=>r[k].w)),rate:sum(l.map(k=>r[k].rate))}}
+/* Datei nur mit Töpfen, zum einmaligen Einlesen: {format, toepfe} */
+function liesToepfe(text){let j;try{j=JSON.parse(text)}catch{return null}if(j?.format!=="haushaltsbuch-sparplan")return null;if(!toepfeOk(j.toepfe)||!Object.values(j.toepfe).some(Boolean))throw new Fehler("Die Sparplan-Datei ist beschädigt.");return j.toepfe}
 /* Ein Monat: je Ziel (je), regelmäßige Raten vom Konto (plan, im laufenden Monat auch ausstehende), Raten von Hand (hand), Anteil vom Konto (konto).
    monate: Verlauf je Ziel. Zählt Einzahlungen minus Entnahmen, nicht den Wert eines Depots. schnitt: nur abgeschlossene Monate */
 function sparplan(B,bs,F,m,heute,raten=[],aufteilung=[]){const sk={};const monate={},jetzt=heute.slice(0,7),erster=ersterMonat(bs,heute),da=new Set();let ges=0,jahr=0,vorher=0,konto=0,seit=null;
@@ -313,17 +335,18 @@ function kurzstand(B,bs,heute){
  if(l.length>GRUPPENMAX)g.push({name:"Übrige",farbe:"unk",betrag:eu(sum(l.slice(GRUPPENMAX-1).map(([,x])=>x.s)))});
  return{stand:heute,summe:eu(p.A),gruppen:g};
 }
-/* Geldfluss: links Zuflüsse, rechts Verwendung, beide Seiten gleich groß */
-function fluss(B,p){
- const li=[],re=[],n=u=>unter(B,u).name;
- for(const[u,v]of Object.entries(p.ein))(v>=0?li:re).push([n(u),Math.abs(v),"ein"]);
- let sp=0;for(const[u,v]of Object.entries(p.spar))v>=0?sp+=v:li.push([n(u),-v,"spar"]);
- for(const[h,x]of p.kat)(x.s>=0?re:li).push([B.K.get(h).name,Math.abs(x.s),B.K.get(h).f]);
- if(sp)re.push([B.K.get("Sparen").name,sp,"spar"]);
- if(p.eing.s>0)li.push(["Ungeklärt",p.eing.s,"unk"]);if(p.vor)li.push(["Vorläufig",p.vor.b,"ein"]);const rest=p.rest+(p.vor?.b||0);
- if(rest>0)re.push(["Übrig",rest,"rest"]);if(rest<0)li.push(["Rücklage",-rest,"rest"]);
- const o=l=>l.filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);return{li:o(li),re:o(re)};
-}
+/* Geldfluss: links Zuflüsse (li), rechts Fixkosten samt Sparen (fix), variable Ausgaben (vari) und was übrig ist (rest). Beide Seiten sind gleich groß.
+   Jeder Zweig {n: Name, v: Betrag, f: Farbe, l: Buchungen dahinter}. p: Periode, z: ihr Zeitraum */
+function fluss(B,bs,F,p,z){const li=[],fix=[],vari=[],g=new Map(),dazu=(k,x)=>g.has(k)?g.get(k).push(x):g.set(k,[x]),s=l=>sum(l.map(mein)),zweig=(n,v,f,l)=>({n,v,f,l});
+ for(const x of imMonat(bs,z)){const c=unter(B,x.u);if(c.art==="um")continue;dazu(ungeklaert(x)?"?":c.art==="aus"?(F.ids.has(x.id)?"f:":"v:")+c.h:c.art+":"+x.u,x)}
+ const sp=[];for(const[k,l]of g){const v=s(l),a=k.slice(k.indexOf(":")+1);
+  if(k==="?")li.push(zweig("Ungeklärt",-v,"unk",l));
+  else if(k.startsWith("ein:"))(v>=0?li:vari).push(zweig(unter(B,a).name,Math.abs(v),"ein",l));
+  else if(k.startsWith("spar:"))v>=0?sp.push(...l):li.push(zweig(unter(B,a).name,-v,"spar",l));
+  else{const G=B.K.get(a);(v<0?li:k[0]==="f"?fix:vari).push(zweig(G.name,Math.abs(v),G.f,l))}}
+ if(sp.length)fix.push(zweig(B.K.get("Sparen").name,s(sp),"spar",sp));
+ if(p.vor)li.push(zweig("Vorläufig",p.vor.b,"ein",[]));const rest=p.rest+(p.vor?.b||0);if(rest<0)li.push(zweig("Rücklage",-rest,"rest",[]));
+ const o=l=>l.filter(x=>x.v>0).sort((a,b)=>b.v-a.v);return{li:o(li),fix:o(fix),vari:o(vari),rest:Math.max(0,rest)}}
 /* Sicherung */
 const packe=(bs,einst,jetzt)=>JSON.stringify({format:FORMAT,version:VERSION,erstellt:jetzt,einst:{...EINST0,...einst},buchungen:[...bs].sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.id<b.id?-1:1)});
 function lies(text){
@@ -331,7 +354,7 @@ function lies(text){
  if(j?.format!==FORMAT||!Array.isArray(j.buchungen))throw new Fehler("Das ist keine Sicherungsdatei dieser App.");
  if(j.version!==VERSION)throw new Fehler("Diese Datei stammt aus einer anderen Version der App.");
  const e={...kopie(EINST0),stufe:1,...(j.einst||{})},ob=x=>x&&typeof x==="object"&&!Array.isArray(x),txt=l=>Array.isArray(l)&&l.every(x=>typeof x==="string");
- if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!standOk(e.kontostand)||!auszuegeOk(e.auszuege)||!draussenOk(e)||!ratenOk(e.raten)||!aufteilungOk(e.aufteilung)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
+ if(![e.gruppen,e.aus,e.schnell,e.konten].every(txt)||![e.ort,e.folge,e.aussehen,e.namen,e.auszug].every(ob)||!Object.values(e.auszug).every(x=>typeof x==="string")||!Object.values(e.folge).every(txt)||!Object.values(e.namen).every(x=>typeof x==="string")||!fixOk(e.fix)||!standOk(e.kontostand)||!auszuegeOk(e.auszuege)||!draussenOk(e)||!ratenOk(e.raten)||!aufteilungOk(e.aufteilung)||!toepfeOk(e.toepfe)||!Array.isArray(e.berichte)||!e.berichte.every(b=>typeof b?.k==="string"&&istTag(b.von)&&istTag(b.bis))||!Array.isArray(e.anteile)||!Array.isArray(e.neu)||!e.neu.every(n=>typeof n?.u==="string"&&(GRUND.some(g=>g[0]===n.h)||GRUPPE_ALT[n.h]||e.gruppen.includes(n.h))))throw new Fehler("Die Einstellungen in der Datei sind beschädigt.");
  const H=hebe(e,j.buchungen.map(buchung)),B=baum(H.einst),bs=H.buchungen,ids=new Set(bs.map(x=>x.id));
  if(ids.size!==bs.length)throw new Fehler("Die Datei enthält doppelte Kennungen.");
  const x=bs.find(x=>!B.U.has(x.u));if(x)throw new Fehler(`Unbekannte Kategorie in der Datei: ${x.u}`);
@@ -346,7 +369,7 @@ function vereinige(ist,neu){const e=ganz(ist),leer=!e.neu.length&&!e.gruppen.len
  if(leer)for(const f of["ort","folge","aussehen","schnell","namen","aus"])e[f]=kopie(neu[f]);
  for(const n of neu.neu)if(!e.neu.some(x=>x.u===n.u)){e.neu.push(n);if(neu.namen[n.u])e.namen[n.u]=neu.namen[n.u]}
  for(const h of neu.gruppen)if(!e.gruppen.includes(h)&&(leer||e.neu.some(n=>n.h===h))){e.gruppen.push(h);if(neu.aussehen[h])e.aussehen[h]=neu.aussehen[h];if(neu.namen[h])e.namen[h]=neu.namen[h]}
- for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.kontostand)e.kontostand=neu.kontostand||null;if(!e.auszuege.length)e.auszuege=neu.auszuege||[];if(!e.raten.length)e.raten=neu.raten||[];if(!e.aufteilung.length)e.aufteilung=neu.aufteilung||[];if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
-return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,fixkosten,frei,bewegungen,standAm,setzeStand,abweichung,kontoName,merkeAuszug,kontomonat,sparplan,sparziel,aufteilungFuer,SPARZIELE,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
+ for(const k of neu.konten)if(!e.konten.includes(k))e.konten.push(k);if(!e.anteile.length)e.anteile=neu.anteile;if(!e.fix.length)e.fix=neu.fix||[];if(!e.kontostand)e.kontostand=neu.kontostand||null;if(!e.auszuege.length)e.auszuege=neu.auszuege||[];if(!e.raten.length)e.raten=neu.raten||[];if(!e.aufteilung.length)e.aufteilung=neu.aufteilung||[];if(neu.toepfe)for(const k of TOEPFE)if(!e.toepfe[k])e.toepfe[k]=kopie(neu.toepfe[k]||null);if(!e.berichte.length)e.berichte=neu.berichte||[];if(!e.regeln.length)e.regeln=neu.regeln||[];if(!e.draussen.length)e.draussen=neu.draussen||[];e.auszug={...neu.auszug,...e.auszug};return e}
+return{GRUND,HAENDLER,VERMUTUNG,ONLINE,worte,haendler,gleicherHaendler,vomHaendler,uebertrage,mitKat,lernbar,gelernt,sortiereEin,berichtige,feste,festbar,fixkosten,frei,bewegungen,standAm,setzeStand,abweichung,kontoName,merkeAuszug,kontomonat,sparplan,sparziel,aufteilungFuer,TOEPFE,topfstand,eingezahlt,zahlungen,liesToepfe,SPARZIELE,legeFest,online,ungeklaert,neutral,merkbar,regelFuer,merkeRegel,zuPruefen,gleichDraussen,entscheide,buendel,norm,passt,hebe,tags,tagliste,tagAendern,liesZuordnung,ordneZu,EINST0,FARBEN,SYMBOLE,SCHNELLMAX,legeAn,legeGruppe,benenne,verschiebe,sortiere,fuehreZusammen,loesche,Fehler,sum,kopie,baum,unter,teil,mein,betrag,anteil,neueId,istTag,tag,tageSeit,sauber,buchung,gleich,imZeitraum,monatVon,imMonat,periode,kurzstand,fluss,packe,lies,vergleiche,flicken,vereinige};
 })();
 if(typeof module!=="undefined")module.exports=KERN;
