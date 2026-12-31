@@ -168,16 +168,17 @@ function feste(B,bs,einst,heute){const jetzt=mz(heute),r=[],offen=[],regeln=[...
   const nah=l.filter(x=>mz(monatVon(x))>ref-6),k=jeMonat(nah).length;if(!fund&&k>=4&&nah.length<=1.3*k)vielleicht.push([...l].sort((a,b)=>a.d<b.d?-1:1).at(-1))}
  return{l:r.sort((a,b)=>b.typ/b.r-a.typ/a.r),ids:new Set(r.flatMap(e=>e.l.map(x=>x.id))),vielleicht}}
 /* Ein Monat: regelmäßige Einnahmen minus regelmäßige Ausgaben = frei verfügbar. Im laufenden Monat zählt noch Ausstehendes mit dem üblichen Betrag (offen).
-   Was nur alle paar Monate kommt, zählt jeden Monat anteilig. flex: übrige Ausgaben und Gespartes, extra: einmalige Einnahmen */
-function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat={};let flex=0,extra=0;
+   Was nur alle paar Monate kommt, zählt jeden Monat anteilig. Sparen zählt immer zu den festen Ausgaben (A). weiter: einmalig Gespartes, das in aus nicht einzeln steht. flex: übrige Ausgaben, extra: einmalige Einnahmen und was unterm Strich vom Gesparten entnommen wurde */
+function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat={},je={};let flex=0,extra=0,fs=0;
  for(const e of F.l){const da=e.l.filter(x=>mz(monatVon(x))===z),s=sum(da.map(x=>Math.abs(mein(x))));let w=0,offen=false;
   if(e.r>1){if(lauf?e.aktiv:e.l.some(x=>Math.abs(mz(monatVon(x))-z)<e.r))w=e.typ/e.r}
   else if(e.x.u==="Gehalt"&&!da.length&&m===ersterMonat(bs,heute)){const n=e.l.filter(x=>mz(monatVon(x))===z+1);if(n.length){w=sum(n.map(mein));offen=true}}
   else if(!lauf)w=s;else if(da.length)w=e.mehrfach&&e.aktiv?Math.max(s,e.typ):s;else if(e.aktiv){w=e.typ;offen=true}
   if(w)(e.f>0?ein:aus).push({e,w:Math.round(w),offen})}
- for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
- const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
- return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
+ for(const x of imMonat(bs,m)){const c=unter(B,x.u),b=mein(x);if(c.art==="spar"){je[x.u]=(je[x.u]||0)+b;if(F.ids.has(x.id))fs+=b;continue}if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
+ const gs=Object.values(je),weiter=sum(gs.map(v=>Math.max(0,v)))-fs;extra-=sum(gs.map(v=>Math.min(0,v)));
+ const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w))+weiter,o=l=>l.sort((a,b)=>b.w-a.w);
+ return{E,A,weiter,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
 /* Fixkosten einer Periode: regelmäßige Ausgaben, soweit wirklich bezahlt (aus, je Gruppe in kat), und alles Gesparte (spar, Einzahlungen je Kategorie, Entnahmen mindern sie bis höchstens null). s = beides.
    Ausgaben − aus = variable Ausgaben. rest: Gespartes, das keiner Zahlung in l zugeordnet ist. offen: im laufenden Monat noch ausstehend, zählt nicht mit */
 const gespart=(B,bs,p)=>{const je={};for(const x of imMonat(bs,p))if(unter(B,x.u).art==="spar")je[x.u]=(je[x.u]||0)+mein(x);return je};
