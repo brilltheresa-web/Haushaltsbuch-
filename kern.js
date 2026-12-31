@@ -178,9 +178,12 @@ function frei(B,bs,F,m,heute){const z=mz(m),lauf=z===mz(heute),ein=[],aus=[],kat
  for(const x of imMonat(bs,m)){if(F.ids.has(x.id)||ungeklaert(x)||neutral(B,x))continue;const c=unter(B,x.u),b=mein(x);if(c.art==="ein")extra+=b;else{flex+=b;kat[c.h]=(kat[c.h]||0)+b}}
  const E=sum(ein.map(p=>p.w)),A=sum(aus.map(p=>p.w)),o=l=>l.sort((a,b)=>b.w-a.w);
  return{E,A,frei:E-A,flex,extra,rest:E-A+extra-flex,ein:o(ein),aus:o(aus),kat:Object.entries(kat).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])}}
-/* Fixkosten einer Periode: was davon wirklich bezahlt ist, je Zahlung und je Gruppe. Ausgaben − s = variable Ausgaben. offen: im laufenden Monat noch ausstehend, zählt nicht mit */
-function fixkosten(B,bs,F,p,heute){const aus=x=>unter(B,x.u).art==="aus",im=new Set(imMonat(bs,p).filter(aus).map(x=>x.id)),kat={},l=F.l.filter(e=>aus(e.x)).map(e=>{const da=e.l.filter(x=>im.has(x.id));for(const x of da){const h=unter(B,x.u).h;kat[h]=(kat[h]||0)+mein(x)}return{e,n:da.length,b:sum(da.map(mein))}});
- return{s:sum(l.map(x=>x.b)),kat,l:l.filter(x=>x.n).sort((a,b)=>b.b-a.b),offen:p===heute.slice(0,7)?frei(B,bs,F,p,heute).aus.filter(x=>x.offen&&aus(x.e.x)).map(x=>({e:x.e,b:x.w})):[]}}
+/* Fixkosten einer Periode: regelmäßige Ausgaben, soweit wirklich bezahlt (aus, je Gruppe in kat), und alles Gesparte (spar, Einzahlungen je Kategorie, Entnahmen mindern sie bis höchstens null). s = beides.
+   Ausgaben − aus = variable Ausgaben. rest: Gespartes, das keiner Zahlung in l zugeordnet ist. offen: im laufenden Monat noch ausstehend, zählt nicht mit */
+const gespart=(B,bs,p)=>{const je={};for(const x of imMonat(bs,p))if(unter(B,x.u).art==="spar")je[x.u]=(je[x.u]||0)+mein(x);return je};
+function fixkosten(B,bs,F,p,heute){const fix=x=>["aus","spar"].includes(unter(B,x.u).art),aus=x=>unter(B,x.u).art==="aus",im=new Set(imMonat(bs,p).filter(fix).map(x=>x.id)),kat={},l=F.l.filter(e=>fix(e.x)).map(e=>{const da=e.l.filter(x=>im.has(x.id));for(const x of da.filter(aus)){const h=unter(B,x.u).h;kat[h]=(kat[h]||0)+mein(x)}return{e,n:da.length,b:sum(da.map(mein))}}).filter(x=>x.n).sort((a,b)=>b.b-a.b);
+ const a=sum(Object.values(kat)),spar=sum(Object.values(gespart(B,bs,p)).map(v=>Math.max(0,v)));
+ return{s:a+spar,aus:a,spar,kat,l,rest:a+spar-sum(l.map(x=>x.b)),offen:p===heute.slice(0,7)?frei(B,bs,F,p,heute).aus.filter(x=>x.offen&&fix(x.e.x)).map(x=>({e:x.e,b:x.w})):[]}}
 /* Das Girokonto 1:1 wie bei der Bank: jede Bewegung am Buchungstag mit vollem Betrag, auch Umbuchungen, Bargeld und nicht Übernommenes. Nichts Geschätztes.
    einst.kontostand = {k: Konto, d: Tag, b: Stand am Ende dieses Tages, vor: der Eintrag davor {d, b} oder null}. Davor rechnet die App zurück, danach weiter.
    Was am Stichtag oder früher gebucht ist, steckt im Stand schon drin, auch wenn es erst später in die App kommt */
@@ -332,17 +335,18 @@ function kurzstand(B,bs,heute){
  if(l.length>GRUPPENMAX)g.push({name:"Übrige",farbe:"unk",betrag:eu(sum(l.slice(GRUPPENMAX-1).map(([,x])=>x.s)))});
  return{stand:heute,summe:eu(p.A),gruppen:g};
 }
-/* Geldfluss: links Zuflüsse, rechts Verwendung, beide Seiten gleich groß */
-function fluss(B,p){
- const li=[],re=[],n=u=>unter(B,u).name;
- for(const[u,v]of Object.entries(p.ein))(v>=0?li:re).push([n(u),Math.abs(v),"ein"]);
- let sp=0;for(const[u,v]of Object.entries(p.spar))v>=0?sp+=v:li.push([n(u),-v,"spar"]);
- for(const[h,x]of p.kat)(x.s>=0?re:li).push([B.K.get(h).name,Math.abs(x.s),B.K.get(h).f]);
- if(sp)re.push([B.K.get("Sparen").name,sp,"spar"]);
- if(p.eing.s>0)li.push(["Ungeklärt",p.eing.s,"unk"]);if(p.vor)li.push(["Vorläufig",p.vor.b,"ein"]);const rest=p.rest+(p.vor?.b||0);
- if(rest>0)re.push(["Übrig",rest,"rest"]);if(rest<0)li.push(["Rücklage",-rest,"rest"]);
- const o=l=>l.filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);return{li:o(li),re:o(re)};
-}
+/* Geldfluss: links Zuflüsse (li), rechts Fixkosten samt Sparen (fix), variable Ausgaben (vari) und was übrig ist (rest). Beide Seiten sind gleich groß.
+   Jeder Zweig {n: Name, v: Betrag, f: Farbe, l: Buchungen dahinter}. p: Periode, z: ihr Zeitraum */
+function fluss(B,bs,F,p,z){const li=[],fix=[],vari=[],g=new Map(),dazu=(k,x)=>g.has(k)?g.get(k).push(x):g.set(k,[x]),s=l=>sum(l.map(mein)),zweig=(n,v,f,l)=>({n,v,f,l});
+ for(const x of imMonat(bs,z)){const c=unter(B,x.u);if(c.art==="um")continue;dazu(ungeklaert(x)?"?":c.art==="aus"?(F.ids.has(x.id)?"f:":"v:")+c.h:c.art+":"+x.u,x)}
+ const sp=[];for(const[k,l]of g){const v=s(l),a=k.slice(k.indexOf(":")+1);
+  if(k==="?")li.push(zweig("Ungeklärt",-v,"unk",l));
+  else if(k.startsWith("ein:"))(v>=0?li:vari).push(zweig(unter(B,a).name,Math.abs(v),"ein",l));
+  else if(k.startsWith("spar:"))v>=0?sp.push(...l):li.push(zweig(unter(B,a).name,-v,"spar",l));
+  else{const G=B.K.get(a);(v<0?li:k[0]==="f"?fix:vari).push(zweig(G.name,Math.abs(v),G.f,l))}}
+ if(sp.length)fix.push(zweig(B.K.get("Sparen").name,s(sp),"spar",sp));
+ if(p.vor)li.push(zweig("Vorläufig",p.vor.b,"ein",[]));const rest=p.rest+(p.vor?.b||0);if(rest<0)li.push(zweig("Rücklage",-rest,"rest",[]));
+ const o=l=>l.filter(x=>x.v>0).sort((a,b)=>b.v-a.v);return{li:o(li),fix:o(fix),vari:o(vari),rest:Math.max(0,rest)}}
 /* Sicherung */
 const packe=(bs,einst,jetzt)=>JSON.stringify({format:FORMAT,version:VERSION,erstellt:jetzt,einst:{...EINST0,...einst},buchungen:[...bs].sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:a.id<b.id?-1:1)});
 function lies(text){
