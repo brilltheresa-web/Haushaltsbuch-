@@ -225,10 +225,10 @@ const ratenFolge=l=>[...l].sort((a,b)=>a.ab<b.ab?-1:1);
 /* eingezahlt bis einschließlich Tag d: eine Zahlung je Monat am Tag des Beginns, in kürzeren Monaten am letzten. Ab dem Monat einer neuen Rate gilt nur noch diese */
 function eingezahlt(raten,d){const l=ratenFolge(raten),letzter=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)).getUTCDate();let s=0;
  l.forEach((r,i)=>{if(r.ab>d)return;const tag=Math.min(+r.ab.slice(8),letzter);let bis=mz(d)-(+d.slice(8)<tag?1:0);if(l[i+1])bis=Math.min(bis,mz(l[i+1].ab)-1);s+=Math.max(0,bis-mz(r.ab)+1)*r.g});return s}
-/* Übersicht der Töpfe. w: Betrag, ein: eingezahlt bis zum Stand, rate: heutige Rate, d: Datum des Stands. gesamt zählt jeden Euro einmal */
+/* Übersicht der Töpfe. w: letzter Stand plus alle Raten seitdem, ein: eingezahlt bis heute, plus: Gewinn zum Tag des Stands, rate: heutige Rate, d: Datum des Stands. gesamt zählt jeden Euro einmal */
 function topfstand(einst,heute){const t=einst.toepfe||{},r={},rate=x=>ratenFolge(x.raten).filter(y=>y.ab<=heute).at(-1)?.g||0;
- for(const k of TOEPFE){const x=t[k];if(!x||!x.raten.length&&!x.stand)continue;const d=x.stand?.d||(k==="rente"&&t.tag?.stand?.d)||heute,ein=Math.max(0,eingezahlt(x.raten,d)-(x.ab||0));r[k]={n:x.n,w:x.stand?x.stand.b:ein,ein,plus:x.stand&&x.raten.length&&(k==="etf"||k==="vwl")?x.stand.b-ein:null,rate:rate(x),d:x.stand?.d||null,raten:ratenFolge(x.raten)}}
- if(r.tag&&t.tag.stand&&r.rente&&!t.rente.stand){r.rente.auf=true;r.tag.voll=r.tag.w;r.tag.w-=r.rente.w}
+ for(const k of TOEPFE){const x=t[k];if(!x||!x.raten.length&&!x.stand)continue;const zu=d=>Math.max(0,eingezahlt(x.raten,d)-(x.ab||0)),ein=zu(heute),seit=x.stand?ein-zu(x.stand.d):0;r[k]={n:x.n,w:x.stand?x.stand.b+seit:ein,ein,plus:x.stand&&x.raten.length&&(k==="etf"||k==="vwl")?x.stand.b+seit-ein:null,rate:rate(x),d:x.stand?.d||null,raten:ratenFolge(x.raten)}}
+ if(r.tag&&t.tag.stand&&r.rente&&!t.rente.stand){r.rente.auf=true;r.tag.voll=r.tag.w+=r.rente.w-eingezahlt(t.rente.raten,t.tag.stand.d);r.tag.w-=r.rente.w}
  const l=TOEPFE.filter(k=>r[k]),aend=l.flatMap(k=>r[k].raten.map((x,i,a)=>({k,ab:x.ab,g:x.g,vor:i?a[i-1].g:null}))).sort((a,b)=>a.ab<b.ab?1:a.ab>b.ab?-1:0);
  return{l,r,aend,gesamt:sum(l.map(k=>r[k].w)),rate:sum(l.map(k=>r[k].rate))}}
 /* Datei nur mit Töpfen, zum einmaligen Einlesen: {format, toepfe} */
