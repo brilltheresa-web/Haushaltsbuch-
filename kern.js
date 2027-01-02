@@ -222,12 +222,12 @@ const istMonat=m=>typeof m==="string"&&istTag(m+"-01"),ratenOk=l=>Array.isArray(
 /* einst.aufteilung: wie viel der Überweisungen aufs eigene Konto (Sparkonto) in ETFs geht, der Rest ist Tagesgeld: {ab: Monat, g: Betrag im Monat}. Es gilt der jüngste Eintrag bis zum Monat.
    Geteilt wird die Monatssumme, höchstens bis zu ihrer Höhe. Die Gesamtsumme ändert sich nie */
 const aufteilungOk=l=>Array.isArray(l)&&l.every(a=>a&&istMonat(a.ab)&&Number.isSafeInteger(a.g)&&a.g>=0),aufteilungFuer=(l,m)=>l.reduce((a,x)=>x.ab<=m&&(!a||x.ab>a.ab)?x:a,null);
-/* einst.toepfe: Stand und Raten je Topf, von Hand gepflegt: {n: Name oder "", raten: [{ab: Tag der ersten Zahlung, g}], stand: {d, b} oder null, ab: Abzüge, z. B. Gebühren, die nie investiert wurden (freiwillig)}. Unabhängig von den Buchungen.
+/* einst.toepfe: Stand und Raten je Topf, von Hand gepflegt: {n: Name oder "", raten: [{ab: Tag der ersten Zahlung, g}], stand: {d, b} oder null, ab: Abzüge, z. B. Gebühren, die nie investiert wurden (freiwillig), mehr: Einzahlungen außerhalb der Raten (freiwillig)}. Unabhängig von den Buchungen.
    Hat die Rente keinen eigenen Stand, liegt sie auf dem Tagesgeld: ihr Betrag ist die Summe der Raten, beim Tagesgeld bleibt der Rest.
    rente.etf (freiwillig) sind Raten wie raten, die in den ETFs stecken: Teil der ETF-Raten, nicht zusätzlich. Dann zählt die Rente nur das Eingezahlte, Gewinne bleiben bei den ETFs.
    kredit ist für eine Sondertilgung auf dem Tagesgeld beiseitegelegt */
 const ratenGut=l=>Array.isArray(l)&&l.every(r=>r&&istTag(r.ab)&&Number.isSafeInteger(r.g)&&r.g>=0);
-const TOEPFE=["rente","etf","vwl","tag","kredit"],toepfeOk=t=>t&&typeof t==="object"&&!Array.isArray(t)&&Object.entries(t).every(([k,x])=>TOEPFE.includes(k)&&(x===null||typeof x==="object"&&typeof x.n==="string"&&ratenGut(x.raten)&&(x.etf==null||k==="rente"&&ratenGut(x.etf))&&(x.stand===null||x.stand&&istTag(x.stand.d)&&Number.isSafeInteger(x.stand.b))&&(x.ab==null||Number.isSafeInteger(x.ab)&&x.ab>=0)));
+const TOEPFE=["rente","etf","vwl","tag","kredit"],toepfeOk=t=>t&&typeof t==="object"&&!Array.isArray(t)&&Object.entries(t).every(([k,x])=>TOEPFE.includes(k)&&(x===null||typeof x==="object"&&typeof x.n==="string"&&ratenGut(x.raten)&&(x.etf==null||k==="rente"&&ratenGut(x.etf))&&(x.stand===null||x.stand&&istTag(x.stand.d)&&Number.isSafeInteger(x.stand.b))&&[x.ab,x.mehr].every(v=>v==null||Number.isSafeInteger(v)&&v>=0)));
 const ratenFolge=l=>[...l].sort((a,b)=>a.ab<b.ab?-1:1);
 /* eingezahlt bis einschließlich Tag d: eine Zahlung je Monat am Tag des Beginns, in kürzeren Monaten am letzten. Ab dem Monat einer neuen Rate gilt nur noch diese */
 function eingezahlt(raten,d){const l=ratenFolge(raten),letzter=new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)).getUTCDate();let s=0;
@@ -238,7 +238,7 @@ function zahlungen(raten,d){const f=ratenFolge(raten),l=[];let n=null;if(!f.leng
  return{l,n}}
 /* Übersicht der Töpfe. w: letzter Stand plus alle Raten seitdem, ein: eingezahlt bis heute, plus: Gewinn zum Tag des Stands, rate: heutige Rate, d: Datum des Stands. gesamt zählt jeden Euro einmal */
 function topfstand(einst,heute){const t=einst.toepfe||{},r={},rate=x=>ratenFolge(x.raten).filter(y=>y.ab<=heute).at(-1)?.g||0;
- for(const k of TOEPFE){const x=t[k];if(!x||!x.raten.length&&!x.stand)continue;const zu=d=>Math.max(0,eingezahlt(x.raten,d)-(x.ab||0)),ein=zu(heute),seit=x.stand?ein-zu(x.stand.d):0;r[k]={n:x.n,w:x.stand?x.stand.b+seit:ein,ein,plus:x.stand&&x.raten.length&&(k==="etf"||k==="vwl")?x.stand.b+seit-ein:null,rate:rate(x),d:x.stand?.d||null,raten:ratenFolge(x.raten)}}
+ for(const k of TOEPFE){const x=t[k];if(!x||!x.raten.length&&!x.stand)continue;const zu=d=>Math.max(0,eingezahlt(x.raten,d)-(x.ab||0)+(x.mehr||0)),ein=zu(heute),seit=x.stand?ein-zu(x.stand.d):0;r[k]={n:x.n,w:x.stand?x.stand.b+seit:ein,ein,plus:x.stand&&x.raten.length&&(k==="etf"||k==="vwl")?x.stand.b+seit-ein:null,rate:rate(x),d:x.stand?.d||null,raten:ratenFolge(x.raten)}}
  /* Rente ohne eigenen Stand: rest liegt auf dem Tagesgeld, inEtf steckt in den ETFs. voll ist jeweils der ganze Betrag dort, w das, was nicht verplant ist */
  const auf=r.rente&&!t.rente.stand,inEtf=!!(auf&&r.etf&&t.rente.etf?.length),teilRate=inEtf?rate({raten:t.rente.etf}):0;
  if(auf)r.rente.rest=r.rente.w;
