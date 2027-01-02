@@ -250,6 +250,7 @@ const aufgeteilt=p=>{const{rente:re,etf:e,vwl:v,kredit:kr,tag:t}=p.r,sub=(f,n,s,
  return[el("section.karte",{"aria-label":"Rente"},re?[kopfz("rente",tn("rente"),av?"insgesamt":"gespart",re.w+(av?.w||0)),p.inEtf&&sub("etf","In den ETFs",mr(T.rente.etf),re.inEtf),(p.inEtf||av)&&sub("tag",restn(re),mr(T.rente.raten),re.rest??re.w)]:topfz(p,"rente"),
    re&&av?sub("avd",tn("avd"),mr(T.avd.raten),av.w,"avd"):topfz(p,"avd",{punkt:!!re})),
   e?.voll!=null?el("section.karte",{"aria-label":"ETFs"},kopfz("etf",tn("etf"),e.plus!=null?`${eur0(e.ein)} investiert`:"",e.voll),sub("rente","Für die Rente",doppelt,re.inEtf,null,true),sub("etf","Übrig, mit Gewinn",mr(T.etf.raten,nr(T.rente.etf)),e.w)):el("section.karte",{"aria-label":"ETFs"},topfz(p,"etf")),
+  re&&av&&el("section.karte",{"aria-label":"Altersvorsorgedepot"},kopfz("avd",tn("avd").replace("Altersv","Alters\u00adv"),["bei Scalable",av.plus!=null&&`${eur0(av.ein)} investiert`].filter(Boolean).join(", "),av.w),sub("rente","Für die Rente",doppelt,av.w,null,true)),
   t&&el("section.karte",{"aria-label":"Tagesgeld"},kopfz("tag",tn("tag"),null,t.voll??t.w),t.voll!=null&&[re?.rest>0&&sub("rente","Für die Rente",doppelt,re.rest,null,true),kr&&sub("etfk",tn("kredit"),mr(T.kredit.raten),kr.w,"kredit"),sub("tag","Übrig",mr(T.tag.raten),t.w)]),
   el("section.karte",{"aria-label":"VWL"},topfz(p,"vwl"))]};
 const standseite=()=>{const p=tst(),e=p.r.etf,v=p.r.vwl;

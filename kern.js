@@ -153,8 +153,8 @@ function abstand(l){const m=jeMonat(l).map(x=>x[0]);if(m.length<3||l.length>1.25
 /* Die Rate fürs Altersvorsorgedepot aus dem Sparplan (einst.toepfe.avd) gehört zu den Fixkosten, auch bevor eine Abbuchung eingelesen ist. Dann steht sie im laufenden Monat noch aus.
    Als Abbuchung gilt, was „Altersvorsorge“ im Text oder als Kategorie hat oder als Sparen mit genau diesem Betrag gebucht ist, auch unter den nicht übernommenen. Erkennt die App die Zahlung schon selbst, entfällt der Eintrag, damit nichts doppelt zählt */
 function avdRate(B,bs,einst,heute,l){const t=einst.toepfe?.avd,m=heute.slice(0,7);if(!t?.raten.length)return null;const R=[...t.raten].sort((a,b)=>a.ab<b.ab?-1:1),g=R.filter(r=>r.ab.slice(0,7)<=m).at(-1)?.g||0,wort=s=>/altersvorsorge/.test(norm(s||""));
- /* Was schon vor dem Beginn regelmäßig kam, ist eine andere Zahlung */
- const ab=R[0].ab.slice(0,7),vorher=new Set(l.filter(e=>e.l.some(x=>x.d<ab)).flatMap(e=>e.l.map(x=>x.id)));
+ /* Was schon vor dem Beginn regelmäßig in ähnlicher Höhe kam, ist eine andere Zahlung, auch beim selben Anbieter */
+ const ab=R[0].ab.slice(0,7),vorher=new Set(l.flatMap(e=>{const v=e.l.filter(x=>x.d<ab).map(mein);return e.l.filter(x=>v.some(w=>nahe(mein(x),w))).map(x=>x.id)}));
  const ist=x=>!vorher.has(x.id)&&festbar(B,x)&&unter(B,x.u).art!=="ein"&&x.d>=ab&&(x.u==="Altersvorsorge"||wort(x.t)||unter(B,x.u).art==="spar"&&x.u!=="Kredittilgung"&&R.some(r=>r.g===mein(x)));
  const da=bs.filter(ist),weg=new Set(da.map(x=>x.id));if(l.some(e=>e.aktiv&&e.r===1&&e.l.some(x=>weg.has(x.id))))return null;
  const frei=da.filter(x=>!l.some(e=>e.l.includes(x))),fort=(einst.draussen||[]).some(x=>x.d.startsWith(m)&&x.b<0&&(x.b===-g||wort(x.t)||wort(x.n)));
