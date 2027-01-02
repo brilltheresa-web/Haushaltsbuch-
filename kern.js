@@ -150,6 +150,15 @@ const festbar=(B,x)=>!ungeklaert(x)&&!neutral(B,x)&&mein(x)!==0&&fluss1(B,x)===(
 const jeMonat=l=>{const m=new Map();for(const x of l)m.set(mz(monatVon(x)),(m.get(mz(monatVon(x)))||0)+Math.abs(mein(x)));return[...m].sort((a,b)=>a[0]-b[0])};
 function abstand(l){const m=jeMonat(l).map(x=>x[0]);if(m.length<3||l.length>1.25*m.length)return 0;const v=l.map(x=>Math.abs(mein(x)));if(Math.max(...v)>1.6*Math.min(...v))return 0;
  if(m.length>=.8*(m.at(-1)-m[0]+1))return 1;const d=m[1]-m[0];return(d===3||d===6)&&m.every((x,i)=>!i||x-m[i-1]===d)?d:0}
+/* Die Rate fürs Altersvorsorgedepot aus dem Sparplan (einst.toepfe.avd) gehört zu den Fixkosten, auch bevor eine Abbuchung eingelesen ist. Dann steht sie im laufenden Monat noch aus.
+   Als Abbuchung gilt, was „Altersvorsorge“ im Text oder als Kategorie hat oder als Sparen mit genau diesem Betrag gebucht ist, auch unter den nicht übernommenen. Erkennt die App die Zahlung schon selbst, entfällt der Eintrag, damit nichts doppelt zählt */
+function avdRate(B,bs,einst,heute,l){const t=einst.toepfe?.avd,m=heute.slice(0,7);if(!t?.raten.length)return null;const R=[...t.raten].sort((a,b)=>a.ab<b.ab?-1:1),g=R.filter(r=>r.ab.slice(0,7)<=m).at(-1)?.g||0,wort=s=>/altersvorsorge/.test(norm(s||""));
+ /* Was schon vor dem Beginn regelmäßig in ähnlicher Höhe kam, ist eine andere Zahlung, auch beim selben Anbieter */
+ const ab=R[0].ab.slice(0,7),vorher=new Set(l.flatMap(e=>{const v=e.l.filter(x=>x.d<ab).map(mein);return e.l.filter(x=>v.some(w=>nahe(mein(x),w))).map(x=>x.id)}));
+ const ist=x=>!vorher.has(x.id)&&festbar(B,x)&&unter(B,x.u).art!=="ein"&&x.d>=ab&&(x.u==="Altersvorsorge"||wort(x.t)||unter(B,x.u).art==="spar"&&x.u!=="Kredittilgung"&&R.some(r=>r.g===mein(x)));
+ const da=bs.filter(ist),weg=new Set(da.map(x=>x.id));if(l.some(e=>e.aktiv&&e.r===1&&e.l.some(x=>weg.has(x.id))))return null;
+ const frei=da.filter(x=>!l.some(e=>e.l.includes(x))),fort=(einst.draussen||[]).some(x=>x.d.startsWith(m)&&x.b<0&&(x.b===-g||wort(x.t)||wort(x.n)));
+ return g||frei.length?{x:{id:"topf:avd",d:R[0].ab,t:t.n||"Altersvorsorgedepot",u:"Altersvorsorge",g,q:100,k:"",n:"",tags:[]},l:frei,f:-1,r:1,typ:g,mehrfach:false,g:null,regel:null,aktiv:g>0&&!fort,topf:"avd"}:null}
 function feste(B,bs,einst,heute){const jetzt=mz(heute),r=[],offen=[],regeln=[...(einst.fix||[])].sort((a,b)=>(a.g==null)-(b.g==null)),je=new Map();
  const neu=bs.reduce((a,x)=>!x.hand&&x.d>a?x.d:a,""),ref=neu?Math.min(jetzt,mz(neu)):jetzt;
  const dazu=(l,n,o={})=>{l=[...l].sort((a,b)=>a.d<b.d?-1:1);const x=l.at(-1),alle=jeMonat(l),vor=alle.filter(([m])=>m<jetzt),m=(vor.length?vor:alle).slice(-3).map(y=>y[1]),a=m.at(-1),b=m.at(-2);
@@ -166,6 +175,7 @@ function feste(B,bs,einst,heute){const jetzt=mz(heute),r=[],offen=[],regeln=[...
    if(!best)break;fund=true;dazu(best.t,best.n,{g:best.g});rest=rest.filter(x=>!best.t.includes(x))}
   /* oft, aber mit wechselndem Betrag: nur als Vorschlag */
   const nah=l.filter(x=>mz(monatVon(x))>ref-6),k=jeMonat(nah).length;if(!fund&&k>=4&&nah.length<=1.3*k)vielleicht.push([...l].sort((a,b)=>a.d<b.d?-1:1).at(-1))}
+ const avd=avdRate(B,bs,einst,heute,r);if(avd)r.push(avd);
  return{l:r.sort((a,b)=>b.typ/b.r-a.typ/a.r),ids:new Set(r.flatMap(e=>e.l.map(x=>x.id))),vielleicht}}
 /* Ein Monat: regelmäßige Einnahmen minus regelmäßige Ausgaben = frei verfügbar. Im laufenden Monat zählt noch Ausstehendes mit dem üblichen Betrag (offen).
    Was nur alle paar Monate kommt, zählt jeden Monat anteilig. Sparen zählt immer zu den festen Ausgaben (A). weiter: einmalig Gespartes, das in aus nicht einzeln steht. flex: übrige Ausgaben, extra: einmalige Einnahmen und was unterm Strich vom Gesparten entnommen wurde */
